@@ -180,18 +180,18 @@ export class World {
   }
 
   private placeFounders(): void {
-    const { founderStocks, foundersPerStock } = C;
+    const n = this.terrain.size;
     const home = this.terrain.landTiles.filter((i) => {
       const b = this.terrain.biome[i];
       return b === Biome.Meadow || b === Biome.Forest;
     });
-    for (let k = 0; k < founderStocks; k++) {
-      const i = home[this.rng.int(home.length)]!;
-      // From pure plant eaters to one stock that also manages meat.
-      const diet = 0.05 + (k / founderStocks) * 0.65;
-      const n = this.terrain.size;
-      this.placeStock((i % n) + 0.5, Math.floor(i / n) + 0.5, foundersPerStock, [diet, diet + 0.1], 9);
-    }
+    const last = C.founderDiets.length - 1;
+    let first = 0;
+    C.founderDiets.forEach((diet, k) => {
+      const i = k === last ? first : home[this.rng.int(home.length)]!;
+      if (k === 0) first = i;
+      this.placeStock((i % n) + 0.5, Math.floor(i / n) + 0.5, C.foundersPerStock, diet, 9);
+    });
     this.sweep();
   }
 

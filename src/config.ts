@@ -52,7 +52,8 @@ export const CONFIG = {
 
   creatures: {
     maxCount: 1600,
-    founderStocks: 4,
+    /** Diet range of every founding stock. The last one starts next to the first, or it would starve. */
+    founderDiets: [[0.05, 0.15], [0.15, 0.3], [0.3, 0.45], [0.7, 0.85]] as [number, number][],
     foundersPerStock: 45,
     thinkEveryTicks: 6,
 

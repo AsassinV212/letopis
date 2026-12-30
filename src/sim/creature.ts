@@ -69,9 +69,9 @@ export function embody(state: CreatureState, genome: Genome): Creature {
     speed: lerp(c.speed, genome[Trait.Speed]!) / (0.8 + 0.2 * size),
     vision: lerp(c.vision, genome[Trait.Vision]!),
     maturity: lerp(c.maturityYears, genome[Trait.Size]!) * CONFIG.time.ticksPerYear,
-    // Specialists digest better than those who eat everything.
-    herbSkill: (1 - diet) * Math.sqrt(1 - diet),
-    meatSkill: diet * Math.sqrt(diet),
+    // Every step towards meat is paid for with plants, and the other way round.
+    herbSkill: 1 - diet,
+    meatSkill: diet,
     // Metabolism grows as mass^0.75.
     basal: c.basalCost * Math.sqrt(mass) * Math.sqrt(Math.sqrt(mass)) *
       (1 + c.visionCost * genome[Trait.Vision]! + c.speedCost * genome[Trait.Speed]!),

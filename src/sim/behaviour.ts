@@ -239,7 +239,7 @@ export function act(world: World, c: Creature): void {
       }
       const room = maxEnergy(c) - c.energy;
       const skill = Math.max(0.01, c.herbSkill);
-      const bite = Math.min(plants.herbs[i]!, C.biteHerb * body, room / (C.herbEnergy * skill));
+      const bite = Math.min(plants.herbs[i]!, C.biteHerb * body * Math.sqrt(body), room / (C.herbEnergy * skill));
       if (bite > 0) {
         plants.herbs[i] = Math.max(0, plants.herbs[i]! - bite);
         c.energy += bite * C.herbEnergy * c.herbSkill;
@@ -286,7 +286,7 @@ function scavenge(world: World, c: Creature, body: number): void {
     return;
   }
   const room = maxEnergy(c) - c.energy;
-  const bite = Math.min(carcass.meat, C.biteMeat * body, room / Math.max(0.01, c.meatSkill));
+  const bite = Math.min(carcass.meat, C.biteMeat * body * Math.sqrt(body), room / Math.max(0.01, c.meatSkill));
   carcass.meat -= bite;
   c.energy += bite * c.meatSkill;
 }
