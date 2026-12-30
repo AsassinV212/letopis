@@ -100,5 +100,6 @@ export function growth(c: Creature): number {
 
 export function maxEnergy(c: Creature): number {
   const g = growth(c);
-  return CONFIG.creatures.energyPerMass * c.mass * g * g;
+  const { energyPerMass, gorging } = CONFIG.creatures;
+  return energyPerMass * c.mass * g * g * (1 + gorging * c.meatSkill);
 }

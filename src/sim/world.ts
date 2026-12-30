@@ -124,7 +124,8 @@ export class World {
     mother.children++;
     father.children++;
     const child = this.settle(genome, mother.x, mother.y, mother.species);
-    child.energy = Math.min(maxEnergy(child), cost + share);
+    // Everything the parents gave stays with the child: a reserve for its first weeks.
+    child.energy = cost + share;
     child.parents = [mother.id, father.id];
     child.generation = Math.max(mother.generation, father.generation) + 1;
     child.memX = mother.memX;
@@ -185,19 +186,20 @@ export class World {
       const b = this.terrain.biome[i];
       return b === Biome.Meadow || b === Biome.Forest;
     });
-    const last = C.founderDiets.length - 1;
-    let first = 0;
-    C.founderDiets.forEach((diet, k) => {
-      const i = k === last ? first : home[this.rng.int(home.length)]!;
-      if (k === 0) first = i;
-      this.placeStock((i % n) + 0.5, Math.floor(i / n) + 0.5, C.foundersPerStock, diet, 9);
+    const herds = C.founderGrazerDiets.map((diet) => {
+      const i = home[this.rng.int(home.length)]!;
+      const place = { x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5 };
+      this.placeStock(place.x, place.y, C.foundersPerHerd, randomStock(this.rng, diet), 9);
+      return place;
     });
+    const pack = randomStock(this.rng, C.founderHunterDiet);
+    let species = 0;
+    for (const { x, y } of herds) species = this.placeStock(x, y, C.huntersPerHerd, pack, 9, species);
     this.sweep();
   }
 
-  private placeStock(x: number, y: number, count: number, diet: readonly [number, number], spread: number): void {
-    const traits = randomStock(this.rng, diet);
-    let species = 0;
+  /** Scatters relatives around a point. Returns their species. */
+  private placeStock(x: number, y: number, count: number, traits: readonly number[], spread: number, species = 0): number {
     for (let k = 0; k < count && this.byId.size < C.maxCount; k++) {
       let px = x;
       let py = y;
@@ -216,6 +218,7 @@ export class World {
       c.energy = maxEnergy(c) * 0.8;
       this.newborn.push(c);
     }
+    return species;
   }
 
   private apply(c: Command): void {
@@ -227,7 +230,7 @@ export class World {
       case 'spawn': {
         if (!this.terrain.isLand(c.x, c.y)) break;
         const diets: Record<SpawnKind, [number, number]> = { grazer: [0.05, 0.25], hunter: [0.7, 0.9], random: [0, 1] };
-        this.placeStock(c.x, c.y, c.count, diets[c.kind], 3);
+        this.placeStock(c.x, c.y, c.count, randomStock(this.rng, diets[c.kind]), 3);
         for (const b of this.newborn) this.knowledge.reveal(b.x, b.y, b.vision * 0.6);
         break;
       }

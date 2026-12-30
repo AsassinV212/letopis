@@ -131,7 +131,7 @@ export class Renderer {
         drawSketch(ctx, c, pose, x, y, length);
       } else {
         ctx.strokeStyle = INK;
-        ctx.lineWidth = length < 8 ? 0.8 : 1.1;
+        ctx.lineWidth = length < 4 ? 0.5 : length < 8 ? 0.8 : 1.1;
         drawFigure(ctx, c, pose, x, y, length);
       }
     }

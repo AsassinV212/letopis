@@ -302,7 +302,7 @@ export class MapLayer {
           ctx.fillRect(x + hash2(x, y, seed + 60 + k), y + hash2(x, y, seed + 70 + k), r * 2, r * 2);
         }
       } else if (biome === Biome.Meadow || biome === Biome.Forest) {
-        const tufts = detail < 16 ? (hash2(x, y, seed + 3) < 0.3 ? herbLevel(herbs[i]!) - 1 : 0) : herbLevel(herbs[i]!);
+        const tufts = detail < 16 ? (hash2(x, y, seed + 3) < 0.3 ? herbLevel(herbs[i]!) - 1 : 0) : Math.max(herbLevel(herbs[i]!), hash2(x, y, seed + 4) < 0.3 ? 1 : 0);
         for (let k = 0; k < tufts; k++) {
           const gx = x + 0.15 + 0.7 * hash2(x, y, seed + 80 + k);
           const gy = y + 0.25 + 0.7 * hash2(x, y, seed + 90 + k);

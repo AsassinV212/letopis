@@ -16,15 +16,28 @@ export interface Pose {
   seen: number;
 }
 
-/** Muted natural pigments: any hue gene ends up as something a chronicler could mix. */
+/** What a chronicler could mix: ochre, sienna, brick, mauve, slate, verdigris, sage, olive. */
+const PIGMENTS = [
+  [199, 158, 88], [186, 124, 78], [168, 96, 76], [148, 108, 120],
+  [112, 122, 142], [108, 140, 138], [130, 148, 108], [160, 152, 86],
+] as const;
+
+/** The hue gene walks around the ring of pigments, the tone gene darkens the coat. */
 export function pelt(hue: number, tone: number, lightness = 0): string {
-  return `hsl(${Math.round(hue * 360)} ${Math.round(24 + tone * 16)}% ${Math.round(66 - tone * 20 + lightness)}%)`;
+  const p = hue * PIGMENTS.length;
+  const from = PIGMENTS[Math.floor(p) % PIGMENTS.length]!;
+  const to = PIGMENTS[(Math.floor(p) + 1) % PIGMENTS.length]!;
+  const t = p - Math.floor(p);
+  const shade = 1.18 - tone * 0.36 + lightness / 60;
+  const mix = (i: 0 | 1 | 2) => Math.round(Math.min(245, (from[i] * (1 - t) + to[i] * t) * shade));
+  return `rgb(${mix(0)} ${mix(1)} ${mix(2)})`;
 }
 
 export function bodyLength(c: Creature, scale: number): number {
   const real = c.size * growth(c) * 0.72 * scale;
-  // Seen from afar a creature is a sign on the map, not a speck to scale.
-  return Math.max(3.5 + 2.2 * c.size * growth(c), real);
+  // Seen from afar a creature is a sign on the map, not a speck to scale. On a small screen the signs shrink too.
+  const sign = (3.5 + 2.2 * c.size * growth(c)) * Math.min(1, 0.35 + scale * 0.11);
+  return Math.max(sign, real);
 }
 
 /** A small ink figure: body, head, legs. */
@@ -40,6 +53,7 @@ export function drawFigure(ctx: CanvasRenderingContext2D, c: Creature, pose: Pos
   ctx.arc(x + f * half * 1.1, y - thick, half * 0.42, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  if (length < 4) return;
   const swing = Math.sin(pose.stride) * pose.moving * length * 0.12;
   ctx.beginPath();
   ctx.moveTo(x - half * 0.5, y + thick * 0.8);

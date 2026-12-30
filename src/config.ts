@@ -52,10 +52,17 @@ export const CONFIG = {
 
   creatures: {
     maxCount: 1600,
-    /** Diet range of every founding stock. The last one starts next to the first, or it would starve. */
-    founderDiets: [[0.05, 0.15], [0.15, 0.3], [0.3, 0.45], [0.7, 0.85]] as [number, number][],
-    foundersPerStock: 45,
+    /** Diet range of each founding herd of plant eaters. */
+    founderGrazerDiets: [[0.05, 0.15], [0.15, 0.3], [0.3, 0.45]] as [number, number][],
+    foundersPerHerd: 80,
+    /** Hunters of one stock are spread over all herds, otherwise they would starve at once. */
+    founderHunterDiet: [0.7, 0.85] as [number, number],
+    huntersPerHerd: 10,
     thinkEveryTicks: 6,
+    /** A new feeding place must beat the current one by this factor. */
+    targetLoyalty: 1.8,
+    /** How strongly the diet gene draws towards grazing or hunting. */
+    dietPull: 2,
 
     size: [0.5, 2],
     /** Tiles per tick. */
@@ -68,11 +75,15 @@ export const CONFIG = {
 
     /** Energy store of an adult of size 1. */
     energyPerMass: 100,
+    /** Meat eaters feast rarely and store more: a pure one holds this much extra. */
+    gorging: 1,
     basalCost: 0.115,
     visionCost: 0.45,
     speedCost: 0.35,
-    moveCost: 1.9,
+    moveCost: 1.5,
+    /** Pace of a creature running for its life, and of one running for its dinner. */
     sprint: 1.35,
+    chase: 1.9,
     restSaving: 0.55,
     /** Extra heat loss in the cold, worse for small bodies. */
     coldCost: 0.7,
@@ -81,19 +92,27 @@ export const CONFIG = {
 
     herbEnergy: 60,
     biteHerb: 0.014,
+    /** Roots that cannot be eaten; meadows recover from them. */
+    herbRoots: 0.08,
+    /** Sparser grass than this is not worth walking to: better look for new pastures. */
+    herbWorthwhile: 0.18,
+    /** Grass density at which feeding runs at half speed. */
+    herbHalfSpeed: 0.12,
     biteMeat: 1.6,
-    meatPerMass: 55,
+    meatPerMass: 220,
     meatDecayPerYear: 2.5,
-    attack: 0.03,
+    attack: 0.08,
     /** Prey larger than own size times this are left alone. */
     preySizeLimit: 1.2,
     /** From this diet value on, others see a creature as dangerous. */
     dangerousDiet: 0.45,
     /** Every kin nearby reduces the damage taken. */
-    herdProtection: 0.18,
+    herdProtection: 0.08,
     /** In woods creatures are noticed only at this share of the usual distance. */
     forestCover: 0.55,
 
+    /** Partners hear each other's call from this far, in tiles, even out of sight. */
+    callRange: 30,
     matingEnergy: 0.55,
     birthCost: 0.3,
     partnerCost: 0.12,
@@ -106,7 +125,7 @@ export const CONFIG = {
     weightMutationChance: 0.08,
     weightMutationSize: 0.25,
     founderTraitSpread: 0.045,
-    founderWeightSpread: 0.25,
+    founderWeightSpread: 0.15,
     /** Genetic distance to the centre of a species beyond which a newborn starts a new one. */
     speciesDistance: 0.38,
     /** Partners further apart than this cannot have offspring. */

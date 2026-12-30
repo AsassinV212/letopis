@@ -49,7 +49,7 @@ export function think(world: World, c: Creature): void {
         threat = o;
         threatD = d;
       }
-      if (other < body * C.preySizeLimit && d < preyD) {
+      if (other < body * C.preySizeLimit && d < preyD && clearPath(world, c, o.x, o.y)) {
         prey = o;
         preyD = d;
       }
@@ -60,6 +60,18 @@ export function think(world: World, c: Creature): void {
     }
   });
   c.kin = kin;
+  if (ready && !mate) {
+    grid.near(c.x, c.y, C.callRange, (o) => {
+      if (o === c || !o.alive || !canMate(o)) return;
+      const dx = o.x - c.x;
+      const dy = o.y - c.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < C.callRange && d < mateD && geneticDistance(c.genome, o.genome) < CONFIG.genetics.matingDistance) {
+        mate = o;
+        mateD = d;
+      }
+    });
+  }
 
   // Carrion counts as prey that does not run.
   let carcassId = 0;
@@ -69,7 +81,7 @@ export function think(world: World, c: Creature): void {
       const dx = k.x - c.x;
       const dy = k.y - c.y;
       const d = Math.sqrt(dx * dx + dy * dy);
-      if (d < c.vision && d < carcassD) {
+      if (d < c.vision && d < carcassD && clearPath(world, c, k.x, k.y)) {
         carcassId = k.id;
         carcassD = d;
       }
@@ -80,13 +92,25 @@ export function think(world: World, c: Creature): void {
   const cx = Math.floor(c.x);
   const cy = Math.floor(c.y);
   const here = plants.herbs[cy * n + cx]!;
-  let bestValue = here;
+  // Food underfoot is worth more than the same food a walk away.
+  let bestValue = here * C.targetLoyalty;
   let foodSeen = here;
   let foodX = c.x;
   let foodY = c.y;
   let fireX = 0;
   let fireY = 0;
   let fireD = Infinity;
+  if (c.action === Action.Graze && c.hasTarget) {
+    // Stick to the tile already chosen unless something clearly better turns up on the way.
+    const v = plants.herbs[Math.floor(c.ty) * n + Math.floor(c.tx)]!;
+    const value = (v / (1 + distance(c, c.tx, c.ty) * 0.25)) * C.targetLoyalty;
+    if (value > bestValue) {
+      bestValue = value;
+      foodSeen = v;
+      foodX = c.tx;
+      foodY = c.ty;
+    }
+  }
   const glances = 14;
   for (let k = 0; k < glances; k++) {
     const reach = k < 6 ? 1.6 : c.vision;
@@ -107,7 +131,7 @@ export function think(world: World, c: Creature): void {
       continue;
     }
     const value = plants.herbs[i]! / (1 + d * 0.25);
-    if (value > bestValue) {
+    if (value > bestValue && clearPath(world, c, x + 0.5, y + 0.5)) {
       bestValue = value;
       foodSeen = plants.herbs[i]!;
       foodX = x + 0.5;
@@ -124,19 +148,25 @@ export function think(world: World, c: Creature): void {
   const closeness = (d: number) => (d < c.vision ? 1 - d / c.vision : 0);
   const preyNear = Math.max(closeness(preyD) * 0.8, closeness(carcassD));
   const dangerD = Math.min(threatD, fireD);
-  senses[Sense.Energy] = energy * 2 - 1;
-  senses[Sense.FoodHere] = here * c.herbSkill;
-  senses[Sense.FoodSeen] = foodSeen * c.herbSkill;
-  senses[Sense.Prey] = preyNear * c.meatSkill;
+  // Food stops being tempting to the well fed.
+  const appetite = Math.max(0, 1 - energy * energy);
+  senses[Sense.Energy] = Math.min(1, energy) * 2 - 1;
+  senses[Sense.FoodHere] = here * c.herbSkill * appetite;
+  senses[Sense.FoodSeen] = foodSeen * c.herbSkill * appetite;
+  senses[Sense.Prey] = preyNear * c.meatSkill * appetite;
   senses[Sense.Threat] = closeness(dangerD);
   senses[Sense.Kin] = Math.min(1, kin / 8) * 2 - 1;
-  senses[Sense.Mate] = closeness(mateD);
+  senses[Sense.Mate] = mateD < C.callRange ? 1 - mateD / C.callRange : 0;
   senses[Sense.Ready] = ready ? 1 : 0;
   senses[Sense.Night] = world.climate.night ? 1 : 0;
   senses[Sense.Injury] = 1 - c.health;
   senses[Sense.Memory] = c.memValue;
   senses[Sense.Bias] = 1;
   runBrain(c.genome, TRAIT_COUNT, senses, scores);
+  // Temperament genes tilt the choice, the brain has the final say.
+  const taste = (c.genome[Trait.Diet]! - 0.5) * C.dietPull;
+  scores[Action.Graze]! -= taste;
+  scores[Action.Hunt]! += taste;
   scores[Action.Explore]! += c.genome[Trait.Curiosity]! - 0.5;
   scores[Action.Herd]! += c.genome[Trait.Social]! - 0.5;
 
@@ -149,17 +179,17 @@ export function think(world: World, c: Creature): void {
 
   switch (action) {
     case Action.Graze:
-      if (foodSeen > 0.08) aim(c, foodX, foodY);
-      else if (c.memValue > 0.15 && distance(c, c.memX, c.memY) > 1.5) aim(c, c.memX, c.memY);
+      if (foodSeen > C.herbWorthwhile) aim(c, foodX, foodY);
+      else if (c.memValue > C.herbWorthwhile * 1.5 && distance(c, c.memX, c.memY) > 1.5) aim(c, c.memX, c.memY);
       else {
         c.memValue = 0;
-        if (!keepWalking) wander(world, c, 8);
+        if (!keepWalking) wander(world, c, 12);
       }
       break;
     case Action.Hunt:
       if (carcassId && carcassD <= preyD * 1.5) c.targetId = -carcassId;
       else if (prey) c.targetId = (prey as Creature).id;
-      else if (!keepWalking) wander(world, c, 10);
+      else if (!keepWalking) wander(world, c, 16);
       break;
     case Action.Flee: {
       if (dangerD === Infinity) {
@@ -197,6 +227,14 @@ function distance(c: Creature, x: number, y: number): number {
   const dx = x - c.x;
   const dy = y - c.y;
   return Math.sqrt(dx * dx + dy * dy);
+}
+
+/** Rough check that no bay lies between a creature and what it wants. */
+function clearPath(world: World, c: Creature, x: number, y: number): boolean {
+  const dx = x - c.x;
+  const dy = y - c.y;
+  const { terrain } = world;
+  return terrain.isLand(c.x + dx * 0.33, c.y + dy * 0.33) && terrain.isLand(c.x + dx * 0.67, c.y + dy * 0.67);
 }
 
 function aim(c: Creature, x: number, y: number): void {
@@ -237,9 +275,11 @@ export function act(world: World, c: Creature): void {
         walk(world, c, c.tx, c.ty, 1);
         break;
       }
-      const room = maxEnergy(c) - c.energy;
+      const room = Math.max(0, maxEnergy(c) - c.energy);
       const skill = Math.max(0.01, c.herbSkill);
-      const bite = Math.min(plants.herbs[i]!, C.biteHerb * body * Math.sqrt(body), room / (C.herbEnergy * skill));
+      const grass = Math.max(0, plants.herbs[i]! - C.herbRoots);
+      const pace = grass / (grass + C.herbHalfSpeed);
+      const bite = Math.min(grass, C.biteHerb * body * Math.sqrt(body) * pace, room / (C.herbEnergy * skill));
       if (bite > 0) {
         plants.herbs[i] = Math.max(0, plants.herbs[i]! - bite);
         c.energy += bite * C.herbEnergy * c.herbSkill;
@@ -285,7 +325,7 @@ function scavenge(world: World, c: Creature, body: number): void {
     walk(world, c, carcass.x, carcass.y, 1);
     return;
   }
-  const room = maxEnergy(c) - c.energy;
+  const room = Math.max(0, maxEnergy(c) - c.energy);
   const bite = Math.min(carcass.meat, C.biteMeat * body * Math.sqrt(body), room / Math.max(0.01, c.meatSkill));
   carcass.meat -= bite;
   c.energy += bite * c.meatSkill;
@@ -296,7 +336,7 @@ function attack(world: World, c: Creature, body: number): void {
   if (!prey?.alive) return;
   const preyBody = prey.size * growth(prey);
   if (distance(c, prey.x, prey.y) > 0.35 + 0.3 * (body + preyBody)) {
-    walk(world, c, prey.x, prey.y, C.sprint);
+    walk(world, c, prey.x, prey.y, C.chase);
     return;
   }
   const force = C.attack * body * (0.3 + 0.7 * c.genome[Trait.Diet]!);
