@@ -1,0 +1,100 @@
+import { embody, type Creature, type CreatureState } from './creature.ts';
+import type { Sample } from './history.ts';
+import type { Species } from './species.ts';
+import { World, type Carcass, type DeathCause } from './world.ts';
+
+export const SAVE_VERSION = 1;
+
+export interface Save {
+  version: number;
+  seed: number;
+  tick: number;
+  births: number;
+  nextId: number;
+  nextSpeciesId: number;
+  rng: number[];
+  climate: { warmth: number; wetness: number; droughtUntil: number; yearRain: number };
+  deaths: Record<DeathCause, number>;
+  creatures: (CreatureState & { genes: string })[];
+  carcasses: Carcass[];
+  species: Species[];
+  history: Sample[];
+  known: string;
+  herbs: string;
+  trees: string;
+  burning: string;
+  fires: number[];
+}
+
+function pack(a: Float32Array | Uint8Array): string {
+  const bytes = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(text);
+}
+
+function unpack(text: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
+function unpackFloats(text: string): Float32Array {
+  return new Float32Array(unpack(text).buffer);
+}
+
+function stateOf(c: Creature): CreatureState & { genes: string } {
+  const { genome, size, mass, speed, vision, maturity, herbSkill, meatSkill, basal, alive, ...state } = c;
+  void [size, mass, speed, vision, maturity, herbSkill, meatSkill, basal, alive];
+  return { ...state, genes: pack(genome) };
+}
+
+/** Call between steps. Terrain is not stored: it follows from the seed. */
+export function saveWorld(w: World): Save {
+  w.applyCommands();
+  const { warmth, wetness, droughtUntil, yearRain } = w.climate;
+  return {
+    version: SAVE_VERSION,
+    seed: w.seed,
+    tick: w.tick,
+    births: w.births,
+    nextId: w.nextId,
+    nextSpeciesId: w.species.nextId,
+    rng: w.rng.getState(),
+    climate: { warmth, wetness, droughtUntil, yearRain },
+    deaths: { ...w.deaths },
+    creatures: w.creatures.map(stateOf),
+    carcasses: w.carcasses.map((k) => ({ ...k })),
+    species: [...w.species.all.values()].map((s) => ({ ...s, centre: [...s.centre] })),
+    history: w.history.slice(),
+    known: pack(w.knowledge.known),
+    herbs: pack(w.plants.herbs),
+    trees: pack(w.plants.trees),
+    burning: pack(w.plants.burning),
+    fires: [...w.plants.fires],
+  };
+}
+
+export function loadWorld(save: Save): World {
+  if (save.version !== SAVE_VERSION) throw new Error(`Unsupported save version ${save.version}`);
+  const w = new World(save.seed, false);
+  w.tick = save.tick;
+  w.births = save.births;
+  w.nextId = save.nextId;
+  w.rng.setState(save.rng);
+  Object.assign(w.climate, save.climate);
+  Object.assign(w.deaths, save.deaths);
+  w.species.nextId = save.nextSpeciesId;
+  for (const s of save.species) w.species.all.set(s.id, { ...s, centre: [...s.centre] });
+  for (const { genes, ...state } of save.creatures) {
+    const c = embody(state, unpackFloats(genes));
+    w.creatures.push(c);
+    w.byId.set(c.id, c);
+  }
+  w.carcasses = save.carcasses.map((k) => ({ ...k }));
+  w.history.push(...save.history);
+  w.knowledge.load(unpack(save.known));
+  w.plants.herbs.set(unpackFloats(save.herbs));
+  w.plants.trees.set(unpackFloats(save.trees));
+  w.plants.burning.set(unpack(save.burning));
+  w.plants.fires.push(...save.fires);
+  return w;
+}

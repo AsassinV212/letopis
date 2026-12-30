@@ -17,4 +17,105 @@ export const CONFIG = {
     /** Share of the remaining land that is forest. */
     forestShare: 0.4,
   },
+
+  climate: {
+    /** Temperature offset per season (spring, summer, autumn, winter). */
+    seasonTemperature: [0.1, 0.45, 0, -0.5],
+    nightTemperature: -0.15,
+    /** Rain differs from year to year by up to this share. */
+    yearlyRainSpread: 0.25,
+    droughtRain: 0.25,
+    droughtYears: 3,
+  },
+
+  plants: {
+    /** The map is updated in this many slices, one per tick. */
+    slices: 60,
+    /** Grass capacity by biome: water, beach, meadow, forest, mountain. */
+    herbCapacity: [0, 0.2, 1, 0.75, 0.12],
+    herbGrowthPerYear: 2.6,
+    /** Share of the neighbours' grass that seeds a tile each year. */
+    herbSpreadPerYear: 0.12,
+    treeGrowthPerYear: 0.14,
+    treeSpreadPerYear: 0.1,
+    /** How strongly tree shade suppresses grass. */
+    shade: 0.45,
+  },
+
+  fire: {
+    burnTicks: 45,
+    spreadChance: 0.09,
+    damagePerTick: 0.02,
+    /** Chance of a lightning strike per tick in a dry summer. */
+    lightningPerTick: 0.00012,
+  },
+
+  creatures: {
+    maxCount: 1600,
+    founderStocks: 4,
+    foundersPerStock: 45,
+    thinkEveryTicks: 6,
+
+    size: [0.5, 2],
+    /** Tiles per tick. */
+    speed: [0.02, 0.075],
+    /** Tiles. */
+    vision: [3, 10],
+    maturityYears: [0.7, 1.4],
+    lifespanYears: [7, 13],
+    lifespanSpread: 0.2,
+
+    /** Energy store of an adult of size 1. */
+    energyPerMass: 100,
+    basalCost: 0.115,
+    visionCost: 0.45,
+    speedCost: 0.35,
+    moveCost: 1.9,
+    sprint: 1.35,
+    restSaving: 0.55,
+    /** Extra heat loss in the cold, worse for small bodies. */
+    coldCost: 0.7,
+    mountainSlowdown: 0.5,
+    healPerTick: 0.0012,
+
+    herbEnergy: 60,
+    biteHerb: 0.014,
+    biteMeat: 1.6,
+    meatPerMass: 55,
+    meatDecayPerYear: 2.5,
+    attack: 0.03,
+    /** Prey larger than own size times this are left alone. */
+    preySizeLimit: 1.2,
+    /** From this diet value on, others see a creature as dangerous. */
+    dangerousDiet: 0.45,
+    /** Every kin nearby reduces the damage taken. */
+    herdProtection: 0.18,
+    /** In woods creatures are noticed only at this share of the usual distance. */
+    forestCover: 0.55,
+
+    matingEnergy: 0.55,
+    birthCost: 0.3,
+    partnerCost: 0.12,
+    birthPauseYears: 0.45,
+  },
+
+  genetics: {
+    traitMutationChance: 0.35,
+    traitMutationSize: 0.035,
+    weightMutationChance: 0.08,
+    weightMutationSize: 0.25,
+    founderTraitSpread: 0.045,
+    founderWeightSpread: 0.25,
+    /** Genetic distance to the centre of a species beyond which a newborn starts a new one. */
+    speciesDistance: 0.38,
+    /** Partners further apart than this cannot have offspring. */
+    matingDistance: 0.5,
+    /** A lineage is listed as a species once it has had this many living members. */
+    speciesMinMembers: 8,
+  },
+
+  history: {
+    samplesPerYear: 4,
+    maxSamples: 2400,
+  },
 };

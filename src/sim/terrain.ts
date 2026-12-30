@@ -42,6 +42,8 @@ export class Terrain {
   /** 0..1, decides where plants do well. */
   readonly moisture: Float32Array;
   readonly landTiles: number[] = [];
+  /** Moisture above which the original forest stands. */
+  readonly forestFrom: number;
   private seaLevel = 0;
 
   constructor(seed: number) {
@@ -71,12 +73,12 @@ export class Terrain {
     const mountainFrom = byHeight[Math.floor(byHeight.length * (1 - mountainShare))]!;
     const lowland = this.landTiles.filter((i) => this.height[i]! < mountainFrom);
     const byMoisture = Float32Array.from(lowland, (i) => this.moisture[i]!).sort();
-    const forestFrom = byMoisture[Math.floor(byMoisture.length * (1 - forestShare))]!;
+    this.forestFrom = byMoisture[Math.floor(byMoisture.length * (1 - forestShare))]!;
 
     for (const i of this.landTiles) {
       if (this.height[i]! >= mountainFrom) this.biome[i] = Biome.Mountain;
       else if (this.touchesWater(i)) this.biome[i] = Biome.Beach;
-      else this.biome[i] = this.moisture[i]! >= forestFrom ? Biome.Forest : Biome.Meadow;
+      else this.biome[i] = this.moisture[i]! >= this.forestFrom ? Biome.Forest : Biome.Meadow;
     }
   }
 
