@@ -76,6 +76,8 @@ export class MapLayer {
     for (let cy = y0; cy <= y1; cy++) {
       for (let cx = x0; cx <= x1; cx++) {
         const index = cy * n + cx;
+        // Newly walked land must show at once, even when frames are rare.
+        if (this.blank[index]) this.refreshLook(index);
         if (this.blank[index]) continue;
         const key = index * DETAIL.length + DETAIL.indexOf(detail);
         let chunk = this.chunks.get(key);
