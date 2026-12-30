@@ -9,6 +9,8 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - Behaviour emerges from genes, memory and world rules. Never script outcomes ("in year 300 discover iron").
 - The player observes but can intervene at any moment.
 - The map shows only what creatures have learned. The unexplored stays blank parchment.
+- People (from stage 2) are a separate kind, never evolved from animals. Once they exist, only people lift the fog.
+  In stage 1 there are no people yet, so animals lift it for now.
 - One island shared by everyone. Tribes (stage 3) differ in *knowledge* of it, not in worlds.
 - Do not write code for later stages ahead of time.
 
@@ -28,7 +30,12 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 ## Layout
 - `src/config.ts`: balance
 - `src/sim`: simulation, runs without a browser
-- `src/render`: map layers, creatures, camera
+  - `world.ts` owns the state and the step order; `behaviour.ts` is senses -> brain -> action
+  - `brain.ts` + `genome.ts`: a genome is 8 visible traits followed by brain weights
+  - `knowledge.ts`: who knows which tiles. One common knower now, one per tribe in stage 3
+  - `serialize.ts`: full state; a loaded world must continue identically (tested).
+    A new field in `CreatureState` is saved automatically, new world state must be added by hand
+- `src/render`: map layers, creatures, camera. `mapLayer.ts` caches chunks and repaints only changed ones
 - `src/ui`: panels, charts, god mode
 - `src/app`: game loop, input, storage
 - `scripts/headless.ts`: ten-seed acceptance run
@@ -37,6 +44,12 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 ## Commands
 - `npm run dev`, `npm test`, `npm run build`
 - `npm run headless`: acceptance run (`-- --years 200 --seeds 10`)
+
+## Acceptance run
+- Criteria are constants at the top of `scripts/headless.ts`, fixed before the first run.
+  Fix the world, never the criteria. After tuning, confirm on seeds that were not used for tuning.
+- When a population starves or dies out, first measure what creatures actually do (action shares,
+  energy, mates in sight). Past "balance" problems were behaviour bugs.
 
 ## GitHub rules
 - Everything is stored on GitHub. After each finished piece: tests, build, clear commit, push right away.

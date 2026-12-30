@@ -3,7 +3,7 @@ import { ACTION_COUNT, Action, SENSE_COUNT, Sense, runBrain, type ActionId } fro
 import { growth, maxEnergy, type Creature } from './creature.ts';
 import { TRAIT_COUNT, Trait, geneticDistance } from './genome.ts';
 import { Biome } from './terrain.ts';
-import type { World } from './world.ts';
+import type { Carcass, World } from './world.ts';
 
 const C = CONFIG.creatures;
 const senses = new Float64Array(SENSE_COUNT);
@@ -32,14 +32,19 @@ export function think(world: World, c: Creature): void {
   let kinY = 0;
   const ready = canMate(c);
 
-  grid.near(c.x, c.y, c.vision, (o) => {
-    if (o === c || !o.alive) return;
-    const dx = o.x - c.x;
-    const dy = o.y - c.y;
-    const d = Math.sqrt(dx * dx + dy * dy);
+  const { x: myX, y: myY, vision, species } = c;
+  const sight2 = vision * vision;
+
+  grid.near(myX, myY, vision, (o) => {
+    const dx = o.x - myX;
+    const dy = o.y - myY;
+    const d2 = dx * dx + dy * dy;
+    // Most of the visited cells lie outside the circle: reject before anything costly.
+    if (d2 > sight2 || o === c || !o.alive) return;
+    const d = Math.sqrt(d2);
     const cover = plants.trees[Math.floor(o.y) * n + Math.floor(o.x)]! > 0.4 ? C.forestCover : 1;
-    if (d > c.vision * cover) return;
-    if (o.species === c.species) {
+    if (d > vision * cover) return;
+    if (o.species === species) {
       kin++;
       kinX += o.x;
       kinY += o.y;
@@ -77,15 +82,17 @@ export function think(world: World, c: Creature): void {
   let carcassId = 0;
   let carcassD = Infinity;
   if (c.meatSkill > 0.05) {
-    for (const k of world.carcasses) {
-      const dx = k.x - c.x;
-      const dy = k.y - c.y;
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d < c.vision && d < carcassD && clearPath(world, c, k.x, k.y)) {
+    world.carcassGrid.near(myX, myY, vision, (k) => {
+      const dx = k.x - myX;
+      const dy = k.y - myY;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= sight2 || k.meat <= 0) return;
+      const d = Math.sqrt(d2);
+      if (d < carcassD && clearPath(world, c, k.x, k.y)) {
         carcassId = k.id;
         carcassD = d;
       }
-    }
+    });
   }
 
   // Plants: the tiles underfoot plus random glances within sight.
@@ -319,8 +326,15 @@ function walkOrStop(world: World, c: Creature): void {
 }
 
 function scavenge(world: World, c: Creature, body: number): void {
-  const carcass = world.carcasses.find((k) => k.id === -c.targetId);
+  let carcass: Carcass | null = null;
+  world.carcassGrid.near(c.x, c.y, c.vision, (k) => {
+    if (k.id === -c.targetId) carcass = k;
+  });
   if (!carcass) return;
+  feedOn(world, c, body, carcass);
+}
+
+function feedOn(world: World, c: Creature, body: number, carcass: Carcass): void {
   if (distance(c, carcass.x, carcass.y) > 0.6) {
     walk(world, c, carcass.x, carcass.y, 1);
     return;

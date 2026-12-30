@@ -58,13 +58,15 @@ export const CONFIG = {
     /** Hunters of one stock are spread over all herds, otherwise they would starve at once. */
     founderHunterDiet: [0.7, 0.85] as [number, number],
     huntersPerHerd: 10,
+    /** Least speed and vision of the founding hunters. */
+    founderHunterSenses: [0.6, 0.8] as [number, number],
     thinkEveryTicks: 6,
     /** A new feeding place must beat the current one by this factor. */
     targetLoyalty: 1.8,
     /** How strongly the diet gene draws towards grazing or hunting. */
     dietPull: 2,
 
-    size: [0.5, 2],
+    size: [0.75, 2],
     /** Tiles per tick. */
     speed: [0.02, 0.075],
     /** Tiles. */
@@ -76,14 +78,14 @@ export const CONFIG = {
     /** Energy store of an adult of size 1. */
     energyPerMass: 100,
     /** Meat eaters feast rarely and store more: a pure one holds this much extra. */
-    gorging: 1,
+    gorging: 2,
     basalCost: 0.115,
     visionCost: 0.45,
     speedCost: 0.35,
     moveCost: 1.5,
     /** Pace of a creature running for its life, and of one running for its dinner. */
     sprint: 1.35,
-    chase: 1.9,
+    chase: 2.1,
     restSaving: 0.55,
     /** Extra heat loss in the cold, worse for small bodies. */
     coldCost: 0.7,
@@ -99,8 +101,10 @@ export const CONFIG = {
     /** Grass density at which feeding runs at half speed. */
     herbHalfSpeed: 0.12,
     biteMeat: 1.6,
-    meatPerMass: 220,
+    meatPerMass: 300,
     meatDecayPerYear: 2.5,
+    /** A carcass with less meat than this is only bones and disappears. */
+    meatLeftovers: 5,
     attack: 0.08,
     /** Prey larger than own size times this are left alone. */
     preySizeLimit: 1.2,

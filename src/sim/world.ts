@@ -4,7 +4,7 @@ import { Climate } from './climate.ts';
 import type { Command, SpawnKind } from './commands.ts';
 import { Action } from './brain.ts';
 import { embody, growth, lifespanFor, maxEnergy, newState, type Creature } from './creature.ts';
-import { breed, founderGenome, randomStock, type Genome } from './genome.ts';
+import { Trait, breed, founderGenome, randomStock, type Genome } from './genome.ts';
 import { Grid } from './grid.ts';
 import { addSample, takeSample, type Sample } from './history.ts';
 import { Knowledge } from './knowledge.ts';
@@ -34,7 +34,8 @@ export class World {
   readonly knowledge: Knowledge;
   readonly species: SpeciesBook;
   readonly rng: Rng;
-  readonly grid: Grid;
+  readonly grid: Grid<Creature>;
+  readonly carcassGrid: Grid<Carcass>;
   readonly byId = new Map<number, Creature>();
   readonly history: Sample[] = [];
   readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, player: 0 };
@@ -55,6 +56,7 @@ export class World {
     this.knowledge = new Knowledge(this.terrain.size);
     this.species = new SpeciesBook(seed);
     this.grid = new Grid(this.terrain.size);
+    this.carcassGrid = new Grid(this.terrain.size);
     if (!populate) return;
     this.plants.seed(this.rng);
     this.placeFounders();
@@ -86,13 +88,14 @@ export class World {
     plants.grow(this.tick, climate, rng);
     plants.burn(climate, rng);
     this.grid.rebuild(this.creatures);
+    this.carcassGrid.rebuild(this.carcasses);
 
     const cold = Math.max(0, -climate.temperature) * C.coldCost;
     for (const c of this.creatures) if (c.alive) this.live(c, cold);
 
     const decay = 1 - CONFIG.creatures.meatDecayPerYear / YEAR;
     for (const k of this.carcasses) k.meat = k.meat * decay - 0.005;
-    this.carcasses = this.carcasses.filter((k) => k.meat > 0.5);
+    this.carcasses = this.carcasses.filter((k) => k.meat > C.meatLeftovers);
     this.sweep();
 
     this.tick++;
@@ -193,6 +196,8 @@ export class World {
       return place;
     });
     const pack = randomStock(this.rng, C.founderHunterDiet);
+    // A slow or short-sighted hunter would not have made it to the island at all.
+    for (const t of [Trait.Speed, Trait.Vision]) pack[t] = Math.max(pack[t]!, this.rng.range(...C.founderHunterSenses));
     let species = 0;
     for (const { x, y } of herds) species = this.placeStock(x, y, C.huntersPerHerd, pack, 9, species);
     this.sweep();

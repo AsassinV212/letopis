@@ -77,13 +77,13 @@ if (!isMainThread) {
   const next = async (): Promise<void> => {
     const seed = queue.shift();
     if (seed === undefined) return;
-    reports.push(
-      await new Promise<Report>((resolve, reject) => {
-        const w = new Worker(new URL(import.meta.url), { workerData: { seed, years } });
-        w.once('message', resolve);
-        w.once('error', reject);
-      }),
-    );
+    const report = await new Promise<Report>((resolve, reject) => {
+      const w = new Worker(new URL(import.meta.url), { workerData: { seed, years } });
+      w.once('message', resolve);
+      w.once('error', reject);
+    });
+    reports.push(report);
+    console.error(`finished seed ${seed} in ${report.seconds.toFixed(0)}s (${reports.length} of ${total})`);
     return next();
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(total, availableParallelism() - 2)) }, next));
