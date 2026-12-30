@@ -1,0 +1,46 @@
+# Letopis ("Летописец")
+
+Browser simulator: creatures on an island evolve, discover the properties of things and
+eventually build a civilisation. Presented as a living map drawn by a chronicler, ink on parchment.
+
+Language: talk to the user and write the UI in Russian; code, comments and commits in English.
+
+## Principles
+- Behaviour emerges from genes, memory and world rules. Never script outcomes ("in year 300 discover iron").
+- The player observes but can intervene at any moment.
+- The map shows only what creatures have learned. The unexplored stays blank parchment.
+- One island shared by everyone. Tribes (stage 3) differ in *knowledge* of it, not in worlds.
+- Do not write code for later stages ahead of time.
+
+## Tech rules
+- TypeScript, Vite, Canvas 2D, Vitest. No runtime dependencies. No image assets, everything is drawn by code.
+- `src/sim` must not import from `render`, `ui`, `app` or touch browser APIs.
+- Determinism: same seed + same commands = same world.
+  - Randomness only through `Rng`. No `Math.random`, `Date` in `src/sim`.
+  - No `Math.sin/cos/exp/pow/tanh/hypot/atan2/log` in `src/sim` (results may differ between engines).
+    `+ - * /`, `Math.sqrt`, `abs`, `floor`, `min`, `max`, `imul` are fine.
+  - The player changes the world only through `world.command()`.
+- Fixed step; speeds x1, x5, x20 and pause.
+- Target: 1000 creatures at 60 FPS on a normal PC at x1. Neighbour lookup goes through the spatial grid.
+- All balance numbers live in `src/config.ts`.
+- `scripts/headless.ts` runs directly in Node, so imports carry the `.ts` extension and enums are not allowed.
+
+## Layout
+- `src/config.ts`: balance
+- `src/sim`: simulation, runs without a browser
+- `src/render`: map layers, creatures, camera
+- `src/ui`: panels, charts, god mode
+- `src/app`: game loop, input, storage
+- `scripts/headless.ts`: ten-seed acceptance run
+- `tests`: Vitest
+
+## Commands
+- `npm run dev`, `npm test`, `npm run build`
+- `npm run headless`: acceptance run (`-- --years 200 --seeds 10`)
+
+## GitHub rules
+- Everything is stored on GitHub. After each finished piece: tests, build, clear commit, push right away.
+- Each stage has its own branch (`stage-1`, ...). Merge into `main` only after the user's approval, then tag `v0.1`, `v0.2`, ...
+- No force push. Never commit keys, `.env`, `node_modules`, `dist`.
+- Actions run tests on every push and publish `main` to GitHub Pages.
+- End of session: `git status` clean, everything pushed, give the user a link to the last commit.
