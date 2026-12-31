@@ -40,7 +40,7 @@ export function nearestHouse(world: World, p: { x: number; y: number }, reach: n
 export function roomAround(world: World, c: Creature, reach: number): number {
   let room = 0;
   for (const h of world.houses) if (isStanding(h) && squared(h, c) < reach * reach) room += P.houseRoom;
-  return room;
+  return Math.min(room, P.houseRoomMost);
 }
 
 /** Where this person would put logs: on an unfinished or rotten house of their own or of allies, or on a new one if roofs are short. Null: no need. */

@@ -3,7 +3,7 @@ import { Action, type ActionId } from './brain.ts';
 import { maxEnergy, type Creature } from './creature.ts';
 import { isPlant } from './finds.ts';
 import { Trait } from './genome.ts';
-import { trespass } from './diplomacy.ts';
+import { Pact, trespass } from './diplomacy.ts';
 import { build, buildingSite, isStanding, nearestHouse } from './houses.ts';
 import { doubt, expects, learn, loreKey, notePlace, witness, type Job, type Mind } from './mind.ts';
 import {
@@ -51,7 +51,7 @@ function keep(world: World, c: Creature, t: number): void {
     const uses = usesOf(world, c);
     const worth = m.bag.map((o, i) => {
       if (o === weapon) return Infinity;
-      const others = [-1, t, ...m.bag.filter((_, k) => k !== i)];
+      const others = [-1, t, o, ...m.bag.filter((_, k) => k !== i)];
       // The harder a thing that has not been tried out yet, the more it promises.
       return Math.max(uses.get(o) ?? 0, others.some((b) => untried(world, m, null, o, b).length) ? hardness(o) : 0);
     });
@@ -353,12 +353,10 @@ function tinker(world: World, c: Creature, seen: Map<number, number>): Job | nul
     const t = thing(k);
     return untried(world, m, hearth, t).length || m.bag.some((b) => untried(world, m, hearth, t, b).length);
   });
-  if (fresh.length === 0) {
-    // One log is only a log. What could two of them be?
-    const more = tree !== undefined && m.bag.some((t) => untried(world, m, hearth, t, LOG).length);
-    const step = more ? stepTowards(world, c, LOG) : null;
-    return step?.a === TREE ? step : null;
-  }
+  // One log is only a log. What could two of them be?
+  const again = tree !== undefined && m.bag.includes(LOG) && untried(world, m, null, LOG, LOG).length ? stepTowards(world, c, LOG) : null;
+  if (again && rng.int(fresh.length + 1) === 0) return again;
+  if (fresh.length === 0) return null;
   const material = fresh[rng.int(fresh.length)]!;
   return takeFrom(world, material, seen.get(material)!, true);
 }
@@ -487,7 +485,7 @@ function take(world: World, c: Creature, material: number, tile: number, food: b
   }
   if (material === Mat.Wood) world.plants.trees[tile]! -= 0.03;
   else world.finds.pick(tile, world.tick);
-  trespass(world, c, c.x, c.y);
+  trespass(world, c, c.x, c.y, Pact.Passage);
   // What is about to be eaten stays in the hand.
   if (food) m.bag.push(thing(material));
   else keep(world, c, thing(material));
@@ -524,7 +522,7 @@ function tryOut(world: World, c: Creature, job: Job): void {
   if (result >= 0) {
     if (a === TREE) {
       trees[tileOf(world, job)]! -= P.felled;
-      trespass(world, c, job.x, job.y);
+      trespass(world, c, job.x, job.y, Pact.Friendship);
     }
     keep(world, c, result);
   } else if (result === Result.House) {

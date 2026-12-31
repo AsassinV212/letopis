@@ -51,16 +51,16 @@ const STRUCK: Record<number, string> = {
 /** Trust below which neighbours bear a grudge. */
 const GRUDGE = -15;
 
-/** How things stand between two tribes. */
+/** How things stand between two tribes, empty if they merely know each other. */
 export function relationText({ pact, trust, until }: Relation): string {
-  if (!pact) return trust < GRUDGE ? 'в обиде друг на друга' : 'знакомы, уговоров нет';
+  if (!pact) return trust < GRUDGE ? 'в обиде друг на друга' : '';
   return isSigned(pact) ? `${DEALS[pact]!} до ${Math.floor(until / CONFIG.time.ticksPerYear)} года` : `${DEALS[pact]!}, на словах`;
 }
 
 /** What became of an agreement. */
 export function dealText(kind: Entry['kind'], pact: number, one: string, other: string): string {
   if (kind === 'pact') return `${one} и ${other} ${STRUCK[pact]!}`;
-  if (kind === 'broken') return `${one} и ${other} разорвали ${DEALS[pact]!}`;
+  if (kind === 'broken') return `${one} и ${other} охладели друг к другу, ${DEALS[pact]!} расторгнут`;
   return isSigned(pact as Relation['pact']) ? `${one} и ${other}: вышел срок, ${DEALS[pact]!} не продлён` : `${one} и ${other}: ${DEALS[pact]!} забыт, никого из давших слово нет в живых`;
 }
 

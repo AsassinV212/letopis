@@ -81,24 +81,28 @@ test('a word dies with those who gave it, a treaty outlives them until its term'
   expect(r.pact).toBe(Pact.Help);
 });
 
-test('taking from the land of others is resented if they see it, unless passage was agreed on', () => {
+test('taking from the land of others is resented if they see it, unless it was agreed on', () => {
   const { w, r, a, b } = neighbours();
   for (let i = 0; i <= CONFIG.people.landClaim; i++) w.land.visit(b.x, b.y, b.tribe);
   expect(w.land.ownerAt(b.x, b.y)).toBe(b.tribe);
   w.grid.rebuild(w.creatures);
-  trespass(w, a, b.x, b.y);
+  trespass(w, a, b.x, b.y, Pact.Passage);
   expect(r.trust).toBe(-D.offence);
   // On their own land people take what they like.
-  trespass(w, b, b.x, b.y);
+  trespass(w, b, b.x, b.y, Pact.Passage);
   expect(r.trust).toBe(-D.offence);
   r.pact = Pact.Passage;
-  trespass(w, a, b.x, b.y);
+  trespass(w, a, b.x, b.y, Pact.Passage);
   expect(r.trust).toBe(-D.offence);
+  // A guest may pick berries, but not fell the woods.
+  trespass(w, a, b.x, b.y, Pact.Friendship);
+  expect(r.trust).toBe(-D.offence * 2);
+  r.trust = -D.offence;
   r.pact = Pact.None;
   const { x, y } = b;
   for (const c of w.creatures) if (c.tribe === b.tribe) c.x = c.y = 0;
   w.grid.rebuild(w.creatures);
-  trespass(w, a, x, y);
+  trespass(w, a, x, y, Pact.Passage);
   expect(r.trust).toBe(-D.offence);
 });
 

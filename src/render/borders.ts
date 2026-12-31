@@ -91,11 +91,11 @@ export class Borders {
       ctx.setLineDash(signed ? [] : [1, 6]);
       ctx.strokeStyle = signed ? BRICK : INK;
       ctx.globalAlpha = signed ? 0.75 : 0.6;
-      ctx.lineWidth = r.pact === Pact.Alliance ? 4 : 2;
+      ctx.lineWidth = r.pact === Pact.Alliance ? 3.2 : 1.4;
       thread();
       if (r.pact === Pact.Alliance) {
         ctx.strokeStyle = PAPER;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.2;
         thread();
       }
       if (!signed) continue;

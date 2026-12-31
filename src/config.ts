@@ -204,15 +204,17 @@ export const CONFIG = {
     fellTicks: 80,
     buildTicks: 100,
     /** How much of a tree cover of 0 to 1 one felled tree was. */
-    felled: 0.45,
+    felled: 0.35,
     /** A sharp stick gets this many times more out of the same plants. */
     digging: 1.3,
     /** Logs in a finished house, the least that still give shelter, and those that rot in a quarter of a year. */
     houseLogs: 6,
     houseFrame: 3,
-    houseWear: 0.06,
+    houseWear: 0.04,
     /** People a house has room for: they do not feel crowded. */
     houseRoom: 5,
+    /** But the land within `territory` feeds only so many more, however many houses stand there. */
+    houseRoomMost: 30,
     /** A roof keeps the cold away this far, in tiles. */
     houseReach: 1.8,
     /** How far from where they are people go to build. */
@@ -279,8 +281,8 @@ export const CONFIG = {
     slack: 20,
     /** Least time between two steps. */
     patienceYears: 2,
-    /** What a talk, a common child and a theft seen by its owner change. */
-    talk: 1.5,
+    /** What a talk of people who do not trust each other yet, a common child and a theft seen by its owner change. */
+    talk: 2,
     child: 5,
     offence: 2,
     /** How far owners see who takes something on their land, in tiles. */

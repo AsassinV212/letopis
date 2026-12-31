@@ -162,7 +162,7 @@ export class TribesPanel {
       }) : [el('li', { className: 'muted' }, 'пока никого не встретили')]));
     }
     met.forEach(({ r }, i) => {
-      const [, trust, deal] = this.neighbours.children[i]!.firstChild!.childNodes as unknown as HTMLElement[];
+      const [, trust, deal] = this.neighbours.children[i]!.firstElementChild!.children as unknown as HTMLElement[];
       setText(trust!, `доверие ${Math.round(r!.trust)}`);
       setText(deal!, relationText(r!));
     });

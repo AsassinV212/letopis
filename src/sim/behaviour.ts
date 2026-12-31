@@ -6,6 +6,7 @@ import { Biome } from './terrain.ts';
 import { teach } from './mind.ts';
 import { Pact, trespass } from './diplomacy.ts';
 import { roomAround } from './houses.ts';
+import { Mat, materialOf } from './things.ts';
 import { cutPiece, diggingOf, doWork, findWork, forage, giveUp, isGone, isSpare, shelterInSight, weaponOf, wearWeapon } from './work.ts';
 import type { Carcass, World } from './world.ts';
 
@@ -71,6 +72,8 @@ export function think(world: World, c: Creature): void {
   const ready = canMate(c);
 
   const { x: myX, y: myY, vision, species } = c;
+  /** Nobody goes hunting with meat in the bag: it is eaten first. */
+  const stocked = c.mind !== null && c.mind.bag.some((t) => materialOf(t) === Mat.Meat);
   const sight2 = vision * vision;
 
   grid.near(myX, myY, vision, (o) => {
@@ -100,7 +103,7 @@ export function think(world: World, c: Creature): void {
         threatD = d;
       }
       const looks = o.tribe ? d * (1 + P.deterrence * o.kin + (o.mind!.warm ? P.fireFear : 0)) : d;
-      if (other < body * C.preySizeLimit && looks < preyLooks && clearPath(world, c, o.x, o.y)) {
+      if (!stocked && other < body * C.preySizeLimit && looks < preyLooks && clearPath(world, c, o.x, o.y)) {
         prey = o;
         preyD = d;
         preyLooks = looks;
@@ -451,7 +454,7 @@ function attack(world: World, c: Creature, body: number): void {
   if (prey.health <= 0) {
     world.kill(prey, 'hunted');
     c.kills++;
-    if (c.tribe) trespass(world, c, prey.x, prey.y);
+    if (c.tribe) trespass(world, c, prey.x, prey.y, Pact.Friendship);
     if (weapon) wearWeapon(world, c);
     c.targetId = 0;
   }

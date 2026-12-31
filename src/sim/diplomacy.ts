@@ -68,7 +68,8 @@ function canSign(world: World, c: Creature): boolean {
 export function parley(world: World, c: Creature, o: Creature): void {
   const r = world.relations.of(c.tribe, o.tribe);
   if (!r) return;
-  change(r, D.talk);
+  // The closer they are already, the less one more talk adds.
+  change(r, D.talk * (1 - r.trust / 100));
   const next = (r.pact + 1) as PactId;
   const signs = canSign(world, c) && canSign(world, o);
   if (next <= Pact.Alliance && r.trust >= D.trustFor[next]! && (!isSigned(next) || signs) && world.tick - r.since >= (r.pact ? D.patienceYears * YEAR : 0)) {
@@ -93,12 +94,15 @@ export function intermarry(world: World, a: number, b: number): void {
   if (r) change(r, D.child);
 }
 
-/** Somebody takes what grows, stands or runs on the land of others. It is resented only if one of the owners sees it. */
-export function trespass(world: World, c: Creature, x: number, y: number): void {
+/**
+ * Somebody takes what grows, stands or runs on the land of others. It is resented if one of the owners sees it,
+ * unless they have at least agreed on `allowed`: guests may pick, but only friends may hunt and fell trees.
+ */
+export function trespass(world: World, c: Creature, x: number, y: number, allowed: PactId): void {
   const owner = world.land.ownerAt(x, y);
   if (!owner || owner === c.tribe) return;
   const r = world.relations.of(owner, c.tribe);
-  if (!r || r.pact >= Pact.Passage) return;
+  if (!r || r.pact >= allowed) return;
   let seen = false;
   world.grid.near(x, y, D.watchful, (o) => {
     if (!seen && o.tribe === owner && o.alive) seen = (o.x - x) ** 2 + (o.y - y) ** 2 < D.watchful ** 2;
