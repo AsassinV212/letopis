@@ -82,6 +82,7 @@ function isShaft(t: number): boolean {
 /** The laws of matter in one world. Nobody inside the world can read them, only try. */
 export class Things {
   private readonly poison = new Float64Array(PROPERTIES.length);
+  private readonly known = new Map<number, number>();
 
   constructor(seed: number) {
     const doubtful = [Mat.RedBerry, Mat.BlueBerry, Mat.WhiteBerry, Mat.BrownMushroom, Mat.RedMushroom]
@@ -101,6 +102,13 @@ export class Things {
   }
 
   /** What comes of it. Everything follows from the properties, there is no list of recipes. */
+  /** The same by the key of the trial, remembered: people think of what they know all the time. */
+  resultOf(key: number): number {
+    let result = this.known.get(key);
+    if (result === undefined) this.known.set(key, (result = this.result(trialOf(key))));
+    return result;
+  }
+
   result({ act, a, b, heat }: Trial): number {
     if (act === Act.Eat) return this.poisonOf(a) > 0.3 ? Result.Poison : this.foodOf(a) > 0 ? Result.Food : Result.Nothing;
     if (act === Act.Heat) return this.heated(a, heat);

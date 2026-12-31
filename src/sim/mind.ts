@@ -3,7 +3,7 @@ import type { Creature } from './creature.ts';
 import { Trait } from './genome.ts';
 import { parley, type PactId } from './diplomacy.ts';
 import { meet, tellOf } from './society.ts';
-import { Act, Result, trialKey, trialOf, type ActId } from './things.ts';
+import { Act, Result, trialKey, type ActId } from './things.ts';
 import type { Tribe } from './tribes.ts';
 import type { World } from './world.ts';
 
@@ -77,7 +77,7 @@ export function copyMind(m: Mind): Mind {
 /** What a person expects from a trial: undefined if they have no idea. */
 export function expects(world: World, m: Mind, key: number): number | undefined {
   const strength = m.lore[key];
-  return strength === undefined ? undefined : strength < 0 ? Result.Nothing : world.things.result(trialOf(key));
+  return strength === undefined ? undefined : strength < 0 ? Result.Nothing : world.things.resultOf(key);
 }
 
 /** Knowing that meat cooks in a wood fire is the same as knowing it for a hotter one. */

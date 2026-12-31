@@ -14,6 +14,8 @@ const C = CONFIG.creatures;
 const P = CONFIG.people;
 const senses = new Float64Array(SENSE_COUNT);
 const scores = new Float64Array(ACTION_COUNT);
+/** Used over and over: whoever stands within reach. */
+const around: Creature[] = [];
 
 function fitToMate(c: Creature): boolean {
   return c.age >= c.maturity && c.pause <= 0 && c.energy >= C.matingEnergy * maxEnergy(c);
@@ -33,13 +35,12 @@ function compatible(a: Creature, b: Creature): boolean {
 function countRivals(world: World, c: Creature): number {
   const reach = c.tribe ? P.territory : C.territory;
   let rivals = 0;
-  world.grid.near(c.x, c.y, reach, (o) => {
-    if (o === c || !o.alive) return;
-    if (c.tribe ? !o.tribe : o.tribe || o.genome[Trait.Diet]! <= C.dangerousDiet) return;
-    const dx = o.x - c.x;
-    const dy = o.y - c.y;
-    if (dx * dx + dy * dy < reach * reach) rivals++;
-  });
+  const count = world.grid.within(c.x, c.y, reach, around);
+  for (let i = 0; i < count; i++) {
+    const o = around[i]!;
+    if (o === c || !o.alive) continue;
+    if (c.tribe ? o.tribe : !o.tribe && o.genome[Trait.Diet]! > C.dangerousDiet) rivals++;
+  }
   return c.tribe ? rivals - roomAround(world, c, reach) : rivals;
 }
 
@@ -75,16 +76,19 @@ export function think(world: World, c: Creature): void {
   /** Nobody goes hunting with meat in the bag: it is eaten first. */
   const stocked = c.mind !== null && c.mind.bag.some((t) => materialOf(t) === Mat.Meat);
   const sight2 = vision * vision;
+  /** The tribe asked about last, and whether it has promised to stand by: neighbours come in groups. */
+  let asked = 0;
+  let helps = false;
 
-  grid.near(myX, myY, vision, (o) => {
+  const count = grid.within(myX, myY, vision, around);
+  for (let k = 0; k < count; k++) {
+    const o = around[k]!;
+    if (o === c || !o.alive) continue;
     const dx = o.x - myX;
     const dy = o.y - myY;
-    const d2 = dx * dx + dy * dy;
-    // Most of the visited cells lie outside the circle: reject before anything costly.
-    if (d2 > sight2 || o === c || !o.alive) return;
-    const d = Math.sqrt(d2);
+    const d = Math.sqrt(dx * dx + dy * dy);
     const cover = plants.trees[Math.floor(o.y) * n + Math.floor(o.x)]! > 0.4 ? C.forestCover : 1;
-    if (d > vision * cover) return;
+    if (d > vision * cover) continue;
     if (o.species === species) {
       if (o.tribe && d < friendD) {
         friend = o;
@@ -95,7 +99,13 @@ export function think(world: World, c: Creature): void {
         kin++;
         kinX += o.x;
         kinY += o.y;
-      } else if (c.tribe && world.relations.pact(c.tribe, o.tribe) >= Pact.Help) helpers++;
+      } else if (c.tribe) {
+        if (o.tribe !== asked) {
+          asked = o.tribe;
+          helps = world.relations.pact(c.tribe, asked) >= Pact.Help;
+        }
+        if (helps) helpers++;
+      }
     } else {
       const other = o.size * growth(o);
       if (o.genome[Trait.Diet]! > C.dangerousDiet && body < other * C.preySizeLimit && d < threatD) {
@@ -113,7 +123,7 @@ export function think(world: World, c: Creature): void {
       mate = o;
       mateD = d;
     }
-  });
+  }
   c.kin = kin + helpers;
   const callRange = C.callRange * (1 + C.howl * c.meatSkill);
   if (ready && !mate) {

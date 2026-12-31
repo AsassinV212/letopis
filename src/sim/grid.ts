@@ -35,6 +35,27 @@ export class Grid<T extends { x: number; y: number }> {
     for (let i = 0; i < count; i++) this.items[next[cells[i]!]!++] = items[i]!;
   }
 
+  /** Fills `out` with everyone within the circle, the same order as `near`, and returns how many there are. */
+  within(x: number, y: number, radius: number, out: T[]): number {
+    const { side, start, items } = this;
+    const x0 = Math.max(0, Math.floor((x - radius) / CELL));
+    const x1 = Math.min(side - 1, Math.floor((x + radius) / CELL));
+    const y0 = Math.max(0, Math.floor((y - radius) / CELL));
+    const y1 = Math.min(side - 1, Math.floor((y + radius) / CELL));
+    const reach = radius * radius;
+    let count = 0;
+    for (let cy = y0; cy <= y1; cy++) {
+      const end = start[cy * side + x1 + 1]!;
+      for (let i = start[cy * side + x0]!; i < end; i++) {
+        const o = items[i]!;
+        const dx = o.x - x;
+        const dy = o.y - y;
+        if (dx * dx + dy * dy <= reach) out[count++] = o;
+      }
+    }
+    return count;
+  }
+
   /** Visits everyone in the cells touched by the circle; the caller checks exact distance. */
   near(x: number, y: number, radius: number, visit: (item: T) => void): void {
     const { side, start, items } = this;

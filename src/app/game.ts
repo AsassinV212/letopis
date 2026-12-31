@@ -17,6 +17,9 @@ import { getWorld, listWorlds, putWorld, removeWorld } from './storage.ts';
 const SEASONS = ['весна', 'лето', 'осень', 'зима'];
 /** Time per frame the simulation may take before it yields to drawing. */
 const STEP_BUDGET_MS = 12;
+/** A frame of 60 a second, less what the browser needs for itself: steps get what drawing leaves of it. */
+const FRAME_MS = 15.5;
+const LEAST_BUDGET_MS = 5;
 const AUTOSAVE_MS = 60_000;
 
 type Tab = 'world' | 'creature' | 'tribes' | 'god' | 'saves';
@@ -28,6 +31,8 @@ export class Game {
   readonly renderer: Renderer;
   speed = 1;
   private debt = 0;
+  /** What drawing a frame takes lately, in ms. */
+  private drawing = 4;
   private lagging = false;
   private last = performance.now();
   private lastPanel = 0;
@@ -97,10 +102,11 @@ export class Game {
     this.last = now;
     this.debt += dt * CONFIG.time.ticksPerSecond * this.speed;
     const started = performance.now();
+    const budget = Math.max(LEAST_BUDGET_MS, Math.min(STEP_BUDGET_MS, FRAME_MS - this.drawing));
     while (this.debt >= 1) {
       this.world.step();
       this.debt--;
-      if (performance.now() - started > STEP_BUDGET_MS) break;
+      if (performance.now() - started > budget) break;
     }
     this.lagging = this.debt > 3;
     if (this.lagging) this.debt = 0;
@@ -118,7 +124,9 @@ export class Game {
       this.notify(`Племени ${viewed.name} больше нет`);
       this.lookAs(0);
     }
+    const drawn = performance.now();
     this.renderer.draw(dt, this.speed);
+    this.drawing += (performance.now() - drawn - this.drawing) * 0.1;
     if (now - this.lastPanel > (this.tab === 'creature' ? 100 : 500)) {
       this.lastPanel = now;
       this.updatePanels();
