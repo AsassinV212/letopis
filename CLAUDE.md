@@ -12,6 +12,7 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - People are a separate kind, never evolved from animals. Only people lift the fog, and animals are drawn
   only on charted land.
 - One island shared by everyone. Tribes (stage 3) differ in *knowledge* of it, not in worlds.
+- Tribes live in peace for now. Enmity and wars come last, after all of the development works (user's decision).
 - Do not write code for later stages ahead of time.
 
 ## Tech rules

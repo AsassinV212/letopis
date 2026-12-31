@@ -1,8 +1,9 @@
 import { embody, newState, type Creature, type CreatureState } from './creature.ts';
 import type { Sample } from './history.ts';
+import { copyMind, newMind, type Entry } from './mind.ts';
 import type { Species } from './species.ts';
 import type { Tribe } from './tribes.ts';
-import { World, type Carcass, type DeathCause } from './world.ts';
+import { World, type Carcass, type DeathCause, type Hearth } from './world.ts';
 
 export const SAVE_VERSION = 1;
 
@@ -21,6 +22,10 @@ export interface Save {
   species: Species[];
   /** Missing in worlds saved before people appeared. */
   tribes?: Tribe[];
+  /** Missing in worlds saved before things and discoveries appeared. */
+  chronicle?: Entry[];
+  hearths?: Hearth[];
+  picked?: [number, number][];
   history: Sample[];
   known: string;
   herbs: string;
@@ -47,7 +52,7 @@ function unpackFloats(text: string): Float32Array {
 function stateOf(c: Creature): CreatureState & { genes: string } {
   const { genome, size, mass, speed, vision, maturity, herbSkill, meatSkill, basal, alive, ...state } = c;
   void [size, mass, speed, vision, maturity, herbSkill, meatSkill, basal, alive];
-  return { ...state, genes: pack(genome) };
+  return { ...state, mind: c.mind && copyMind(c.mind), genes: pack(genome) };
 }
 
 /** Call between steps. Terrain is not stored: it follows from the seed. */
@@ -67,7 +72,10 @@ export function saveWorld(w: World): Save {
     creatures: w.creatures.map(stateOf),
     carcasses: w.carcasses.map((k) => ({ ...k })),
     species: [...w.species.all.values()].map((s) => ({ ...s, centre: [...s.centre] })),
-    tribes: [...w.tribes.values()].map((t) => ({ ...t })),
+    tribes: [...w.tribes.values()].map((t) => ({ ...t, lore: { ...t.lore } })),
+    chronicle: w.chronicle.map((e) => ({ ...e })),
+    hearths: w.hearths.map((h) => ({ ...h })),
+    picked: [...w.finds.bare],
     history: w.history.slice(),
     known: pack(w.knowledge.known),
     herbs: pack(w.plants.herbs),
@@ -88,10 +96,14 @@ export function loadWorld(save: Save): World {
   Object.assign(w.deaths, save.deaths);
   w.species.nextId = save.nextSpeciesId;
   for (const s of save.species) w.species.all.set(s.id, { ...s, centre: [...s.centre] });
-  for (const t of save.tribes ?? []) w.tribes.set(t.id, { ...t });
+  for (const t of save.tribes ?? []) w.tribes.set(t.id, { ...t, lore: { ...t.lore }, fire: t.fire ?? false });
+  w.chronicle = (save.chronicle ?? []).map((e) => ({ ...e }));
+  w.hearths = (save.hearths ?? []).map((h) => ({ ...h }));
+  for (const [tile, until] of save.picked ?? []) w.finds.bare.set(tile, until);
   for (const { genes, ...state } of save.creatures) {
     // Saves made before a field existed get its starting value.
     const c = embody({ ...newState(state.id, state.x, state.y), ...state }, unpackFloats(genes));
+    if (c.tribe) c.mind = c.mind ? copyMind(c.mind) : newMind();
     w.creatures.push(c);
     w.byId.set(c.id, c);
   }

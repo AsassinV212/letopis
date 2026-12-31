@@ -3,6 +3,8 @@ import { ACTION_COUNT, Action, SENSE_COUNT, Sense, runBrain, type ActionId } fro
 import { growth, maxEnergy, type Creature } from './creature.ts';
 import { TRAIT_COUNT, Trait, geneticDistance } from './genome.ts';
 import { Biome } from './terrain.ts';
+import { teach } from './mind.ts';
+import { cutPiece, doWork, findWork, forage, giveUp, hearthInSight, weaponOf, wearWeapon, workUrge } from './work.ts';
 import type { Carcass, World } from './world.ts';
 
 const C = CONFIG.creatures;
@@ -54,6 +56,8 @@ export function think(world: World, c: Creature): void {
   let preyLooks = c.vision;
   let mate: Creature | null = null;
   let mateD = Infinity;
+  let friend: Creature | null = null;
+  let friendD: number = P.talkRange;
   let kin = 0;
   let kinX = 0;
   let kinY = 0;
@@ -73,6 +77,10 @@ export function think(world: World, c: Creature): void {
     const cover = plants.trees[Math.floor(o.y) * n + Math.floor(o.x)]! > 0.4 ? C.forestCover : 1;
     if (d > vision * cover) return;
     if (o.species === species) {
+      if (o.tribe && d < friendD) {
+        friend = o;
+        friendD = d;
+      }
       // Neighbours from another tribe are neither kin nor prey.
       if (o.tribe === c.tribe) {
         kin++;
@@ -85,7 +93,7 @@ export function think(world: World, c: Creature): void {
         threat = o;
         threatD = d;
       }
-      const looks = o.tribe ? d * (1 + P.deterrence * o.kin) : d;
+      const looks = o.tribe ? d * (1 + P.deterrence * o.kin + (o.mind!.warm ? P.fireFear : 0)) : d;
       if (other < body * C.preySizeLimit && looks < preyLooks && clearPath(world, c, o.x, o.y)) {
         prey = o;
         preyD = d;
@@ -210,6 +218,10 @@ export function think(world: World, c: Creature): void {
   scores[Action.Hunt]! += taste;
   scores[Action.Explore]! += c.genome[Trait.Curiosity]! - 0.5;
   scores[Action.Herd]! += c.genome[Trait.Social]! - 0.5;
+  if (c.mind) {
+    scores[Action.Explore]! += workUrge(world, c);
+    if (friend) teach(world, c, friend);
+  }
 
   let action: ActionId = Action.Graze;
   for (let a = 1; a < ACTION_COUNT; a++) if (scores[a]! > scores[action]!) action = a as ActionId;
@@ -220,6 +232,7 @@ export function think(world: World, c: Creature): void {
 
   switch (action) {
     case Action.Graze:
+      if (c.mind && forage(world, c)) break;
       if (foodSeen > C.herbWorthwhile) aim(c, foodX, foodY);
       else if (c.memValue > C.herbWorthwhile * 1.5 && distance(c, c.memX, c.memY) > 1.5) aim(c, c.memX, c.memY);
       else {
@@ -247,10 +260,14 @@ export function think(world: World, c: Creature): void {
       if (mate) c.targetId = (mate as Creature).id;
       else if (!keepWalking) wander(world, c, 8);
       break;
-    case Action.Rest:
+    case Action.Rest: {
       c.hasTarget = false;
+      const hearth = c.mind && !c.mind.warm ? hearthInSight(world, c) : null;
+      if (hearth) aim(c, hearth.x, hearth.y);
       break;
+    }
     case Action.Explore:
+      if (c.mind && findWork(world, c)) break;
       if (!keepWalking) wander(world, c, 14);
       break;
     case Action.Herd:
@@ -308,6 +325,13 @@ export function act(world: World, c: Creature): void {
   const n = terrain.size;
   const body = c.size * growth(c);
 
+  if (c.mind?.job && c.action === (c.mind.job.food ? Action.Graze : Action.Explore)) {
+    const { x, y } = c.mind.job;
+    if (distance(c, x, y) < 0.8) doWork(world, c);
+    else if (!walk(world, c, x, y, 1) || world.tick > c.mind.job.until) giveUp(c.mind);
+    return;
+  }
+
   switch (c.action) {
     case Action.Graze: {
       const i = Math.floor(c.y) * n + Math.floor(c.x);
@@ -348,8 +372,6 @@ export function act(world: World, c: Creature): void {
     case Action.Flee:
       if (c.hasTarget) walk(world, c, c.tx, c.ty, C.sprint);
       break;
-    case Action.Rest:
-      break;
     default:
       if (c.hasTarget) walkOrStop(world, c);
   }
@@ -378,6 +400,7 @@ function feedOn(world: World, c: Creature, body: number, carcass: Carcass): void
   const bite = Math.min(carcass.meat, C.biteMeat * body * Math.sqrt(body), room / Math.max(0.01, c.meatSkill));
   carcass.meat -= bite;
   c.energy += bite * c.meatSkill;
+  if (c.mind) cutPiece(c, carcass);
 }
 
 function attack(world: World, c: Creature, body: number): void {
@@ -389,22 +412,25 @@ function attack(world: World, c: Creature, body: number): void {
     return;
   }
   const force = C.attack * body * (0.3 + 0.7 * c.genome[Trait.Diet]!);
-  const help = 1 + (prey.tribe ? P.defence : C.herdProtection) * prey.kin;
-  prey.health -= force / (preyBody * preyBody) / help;
-  c.health -= (C.attack * 0.25 * preyBody) / (body * body);
+  const weapon = weaponOf(c);
+  const help = 1 + (prey.tribe ? P.defence : C.herdProtection) * prey.kin + P.weaponGuard * weaponOf(prey);
+  prey.health -= (force * (1 + P.weaponBlow * weapon)) / (preyBody * preyBody) / help;
+  c.health -= (C.attack * 0.25 * preyBody) / (body * body) / (1 + P.weaponGuard * weapon);
   if (prey.health <= 0) {
     world.kill(prey, 'hunted');
     c.kills++;
+    if (weapon) wearWeapon(world, c);
     c.targetId = 0;
   }
 }
 
-function walk(world: World, c: Creature, tx: number, ty: number, pace: number): void {
+/** False when something blocks the way. */
+function walk(world: World, c: Creature, tx: number, ty: number, pace: number): boolean {
   const { terrain } = world;
   const dx = tx - c.x;
   const dy = ty - c.y;
   const d = Math.sqrt(dx * dx + dy * dy);
-  if (d < 1e-6) return;
+  if (d < 1e-6) return true;
   const g = growth(c);
   let speed = c.speed * pace * (0.6 + 0.4 * g);
   if (terrain.biome[Math.floor(c.y) * terrain.size + Math.floor(c.x)] === Biome.Mountain) speed *= C.mountainSlowdown;
@@ -424,8 +450,9 @@ function walk(world: World, c: Creature, tx: number, ty: number, pace: number): 
     c.hasTarget = false;
     c.hx = -c.hx;
     c.hy = -c.hy;
-    return;
+    return false;
   }
   // Running costs more than walking the same distance.
   c.energy -= C.moveCost * c.mass * g * g * step * pace * (0.5 + c.speed * 12);
+  return true;
 }

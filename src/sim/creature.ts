@@ -1,6 +1,7 @@
 import { CONFIG } from '../config.ts';
 import { Action, type ActionId } from './brain.ts';
 import { Trait, type Genome } from './genome.ts';
+import type { Mind } from './mind.ts';
 
 /** State that is saved with the world. */
 export interface CreatureState {
@@ -41,6 +42,8 @@ export interface CreatureState {
   kin: number;
   /** Other meat eaters living around, counted by meat eaters that are ready to breed. */
   rivals: number;
+  /** Bag, memory and work of a person; null in animals. */
+  mind: Mind | null;
 }
 
 export interface Creature extends CreatureState {
@@ -96,7 +99,7 @@ export function newState(id: number, x: number, y: number): CreatureState {
     id, species: 0, tribe: 0, parents: null, generation: 0, children: 0, kills: 0,
     x, y, hx: 1, hy: 0, energy: 0, health: 1, age: 0, lifespan: 0, pause: 0,
     action: Action.Explore, tx: 0, ty: 0, hasTarget: false, targetId: 0,
-    memX: 0, memY: 0, memValue: 0, kin: 0, rivals: 0,
+    memX: 0, memY: 0, memValue: 0, kin: 0, rivals: 0, mind: null,
   };
 }
 

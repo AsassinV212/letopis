@@ -7,24 +7,36 @@ import { embody, growth, lifespanFor, maxEnergy, newState, type Creature } from 
 import { Trait, breed, founderGenome, randomStock, type Genome } from './genome.ts';
 import { Grid } from './grid.ts';
 import { addSample, takeSample, type Sample } from './history.ts';
+import { Finds } from './finds.ts';
 import { Knowledge } from './knowledge.ts';
+import { fade, newMind, recount, type Entry } from './mind.ts';
 import { Plants } from './plants.ts';
 import { Rng } from './rng.ts';
 import { SpeciesBook } from './species.ts';
 import { Biome, Terrain } from './terrain.ts';
+import { Result, Things, trialOf } from './things.ts';
 import { settle, tribeName, type Settlers, type Tribe } from './tribes.ts';
 
 const C = CONFIG.creatures;
 const P = CONFIG.people;
 const YEAR = CONFIG.time.ticksPerYear;
 
-export type DeathCause = 'hunger' | 'age' | 'hunted' | 'wounds' | 'fire' | 'player';
+export type DeathCause = 'hunger' | 'age' | 'hunted' | 'wounds' | 'fire' | 'poison' | 'player';
 
 export interface Carcass {
   id: number;
   x: number;
   y: number;
   meat: number;
+}
+
+/** A fire kept by people. */
+export interface Hearth {
+  x: number;
+  y: number;
+  /** Ticks it will still burn, and burn hot. */
+  fuel: number;
+  hot: number;
 }
 
 /** The whole simulation. Knows nothing about the browser. */
@@ -34,6 +46,11 @@ export class World {
   readonly plants: Plants;
   readonly climate = new Climate();
   readonly knowledge: Knowledge;
+  readonly things: Things;
+  readonly finds: Finds;
+  /** What the tribes discovered and forgot, oldest first. */
+  chronicle: Entry[] = [];
+  hearths: Hearth[] = [];
   readonly species: SpeciesBook;
   readonly rng: Rng;
   readonly grid: Grid<Creature>;
@@ -42,7 +59,7 @@ export class World {
   readonly tribes = new Map<number, Tribe>();
   readonly byId = new Map<number, Creature>();
   readonly history: Sample[] = [];
-  readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, player: 0 };
+  readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, poison: 0, player: 0 };
   creatures: Creature[] = [];
   carcasses: Carcass[] = [];
   tick = 0;
@@ -59,6 +76,8 @@ export class World {
     this.plants = new Plants(this.terrain);
     this.knowledge = new Knowledge(this.terrain.size);
     this.species = new SpeciesBook(seed);
+    this.things = new Things(seed);
+    this.finds = new Finds(this.terrain, seed);
     this.grid = new Grid(this.terrain.size);
     this.carcassGrid = new Grid(this.terrain.size);
     if (settlers === null) return;
@@ -103,10 +122,45 @@ export class World {
     for (const k of this.carcasses) k.meat = k.meat * decay - 0.005;
     this.carcasses = this.carcasses.filter((k) => k.meat > C.meatLeftovers);
     this.sweep();
+    for (const h of this.hearths) {
+      h.fuel--;
+      h.hot--;
+    }
+    if (this.hearths.some((h) => h.fuel <= 0)) this.hearths = this.hearths.filter((h) => h.fuel > 0);
 
     this.tick++;
+    if (this.tick % (YEAR / 4) === 0) this.remember();
     if (this.tick % YEAR === 0) this.species.recentre(this.creatures);
     if (this.tick % (YEAR / CONFIG.history.samplesPerYear) === 0) this.record();
+  }
+
+  note(entry: Entry): void {
+    this.chronicle.push(entry);
+    if (this.chronicle.length > CONFIG.history.maxEntries) this.chronicle.shift();
+  }
+
+  lightHearth(x: number, y: number): void {
+    this.hearths.push({ x, y, fuel: P.hearthTicks, hot: 0 });
+  }
+
+  /** Memories fade, tribes find out what they have lost. */
+  private remember(): void {
+    this.finds.forgetOld(this.tick);
+    for (const c of this.creatures) if (c.mind) fade(c.mind);
+    recount(this);
+    for (const t of this.tribes.values()) {
+      t.fire = false;
+      for (const k in t.lore) if (this.things.result(trialOf(Number(k))) === Result.Fire) t.fire = true;
+    }
+  }
+
+  private warmed(c: Creature): boolean {
+    for (const h of this.hearths) {
+      const dx = h.x - c.x;
+      const dy = h.y - c.y;
+      if (dx * dx + dy * dy < P.hearthReach * P.hearthReach) return true;
+    }
+    return false;
   }
 
   kill(c: Creature, cause: DeathCause): void {
@@ -149,14 +203,17 @@ export class World {
     c.age++;
     if (c.pause > 0) c.pause--;
     if ((this.tick + c.id) % C.thinkEveryTicks === 0) {
+      if (c.mind) c.mind.warm = this.warmed(c);
       think(this, c);
       if (c.tribe) this.knowledge.reveal(c.x, c.y, c.vision * P.mapping);
     }
     act(this, c);
+    if (!c.alive) return;
+    if (c.mind && c.mind.rest > 0) c.mind.rest--;
     const g = growth(c);
     const resting = c.action === Action.Rest;
     const fast = 1 - C.fasting * c.meatSkill * Math.max(0, 1 - c.energy / maxEnergy(c));
-    c.energy -= c.basal * g * (1 + cold / c.size) * (resting ? C.restSaving : 1) * fast;
+    c.energy -= c.basal * g * (1 + (c.mind?.warm ? 0 : cold) / c.size) * (resting ? C.restSaving : 1) * fast;
     if (c.health < 1 && c.energy > 0) c.health = Math.min(1, c.health + C.healPerTick * (resting ? 3 : 1));
     const tile = Math.floor(c.y) * this.terrain.size + Math.floor(c.x);
     if (this.plants.burning[tile]) {
@@ -186,6 +243,7 @@ export class World {
     state.lifespan = lifespanFor(genome, this.rng.next(), tribe > 0);
     const c = embody(state, genome);
     if (tribe) {
+      c.mind = newMind();
       this.tribes.get(tribe)!.count++;
     } else {
       const s = motherSpecies ? this.species.classify(genome, motherSpecies, this.tick) : this.species.create(genome, this.tick, 0);
@@ -247,7 +305,7 @@ export class World {
 
   private foundTribe(x: number, y: number, size: number): void {
     const id = this.tribes.size + 1;
-    this.tribes.set(id, { id, name: tribeName(id, this.seed), bornTick: this.tick, count: 0 });
+    this.tribes.set(id, { id, name: tribeName(id, this.seed), bornTick: this.tick, count: 0, lore: {}, fire: false });
     const traits = P.traits.map(([low, high]) => this.rng.range(low, high));
     const from = this.newborn.length;
     this.placeStock(x, y, size, traits, 3, 0, id);

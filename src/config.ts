@@ -156,8 +156,87 @@ export const CONFIG = {
     defence: 0.4,
     /** Hunters rather pick a loner: each tribesman makes the target look this much further away. */
     deterrence: 0.8,
+    /** Things a person can carry. */
+    bag: 4,
+    /** Energy of a thing whose nutrition is 1. */
+    foodEnergy: 220,
+    /** Hungrier than this share a person looks for known food; hungrier than `desperate` tries the unknown. */
+    peckish: 0.75,
+    desperate: 0.3,
+    /** Health lost to a thing whose poison is 1. */
+    poisonHarm: 0.55,
+    /** Ticks a trial or a piece of handiwork takes, and the rest after a trial in years. */
+    workTicks: 50,
+    /** Ticks it takes to eat something out of the hand. */
+    eatTicks: 15,
+    trialPauseYears: 0.5,
+    /** Pull of unfinished work against the other actions. */
+    workPull: 0.5,
+    /** Chance to make fire by rubbing wood in ordinary weather. */
+    rubChance: 0.12,
+    /** Weapons: a power of 1 adds this share to a blow and to the defence. */
+    weaponBlow: 1.5,
+    weaponGuard: 1,
+    /** Chance that the weapon breaks with a kill; harder ones last longer. */
+    weaponBreak: 0.25,
+    /** A lit hearth keeps the cold and the hunters away this far, in tiles. */
+    hearthReach: 4.5,
+    /** How much further away someone at a hearth looks to a hunter. */
+    fireFear: 3,
+    /** Burning time in ticks: of a new hearth, of one more piece of wood, and the most it can hold. */
+    hearthTicks: 400,
+    fuelTicks: 500,
+    hearthMax: 1500,
+    /** Meat a person cuts off a carcass for later. */
+    meatPiece: 60,
+    /** Share of a memory kept per quarter of a year, and the strength below which it is gone. */
+    memory: 0.97,
+    doubtMemory: 0.9,
+    forgotten: 0.12,
+    /** Chance per look around to teach someone within `talkRange` tiles; strangers are told less. */
+    teachChance: 0.03,
+    strangerTalk: 0.25,
+    talkRange: 3,
+    /** Share of the strength that survives being told or watched. */
+    hearsay: 0.75,
     /** Share of the sight range that ends up on the map. */
     mapping: 0.4,
+  },
+
+  /**
+   * What things are made of. People do not see these numbers, they find out by trying.
+   * flakes: can be struck into an edge. burn: heat of its fire. melt: heat it needs to melt. 0 means no.
+   */
+  materials: {
+    stone: { hardness: 0.5, flakes: true, food: 0, burn: 0, melt: 0 },
+    flint: { hardness: 0.65, flakes: true, food: 0, burn: 0, melt: 0 },
+    wood: { hardness: 0.2, flakes: false, food: 0, burn: 6, melt: 0 },
+    bone: { hardness: 0.35, flakes: true, food: 0, burn: 0, melt: 0 },
+    coal: { hardness: 0.3, flakes: false, food: 0, burn: 10, melt: 0 },
+    ore: { hardness: 0.45, flakes: false, food: 0, burn: 0, melt: 9 },
+    iron: { hardness: 1, flakes: true, food: 0, burn: 0, melt: 0 },
+    meat: { hardness: 0, flakes: false, food: 0.8, burn: 0, melt: 0 },
+    redBerry: { hardness: 0, flakes: false, food: 0.45, burn: 0, melt: 0 },
+    blueBerry: { hardness: 0, flakes: false, food: 0.45, burn: 0, melt: 0 },
+    whiteBerry: { hardness: 0, flakes: false, food: 0.5, burn: 0, melt: 0 },
+    brownMushroom: { hardness: 0, flakes: false, food: 0.55, burn: 0, melt: 0 },
+    redMushroom: { hardness: 0, flakes: false, food: 0.55, burn: 0, melt: 0 },
+    root: { hardness: 0.05, flakes: false, food: 0.6, burn: 0, melt: 0 },
+  },
+
+  finds: {
+    /** Tiles come in patches of this side; a patch holds one kind of thing. */
+    patch: 7,
+    /** Share of patches that hold anything, and of their tiles that do. Biomes: water, beach, meadow, forest, mountain. */
+    patches: [0, 0.35, 0.45, 0.55, 0.75],
+    density: [0, 0.08, 0.1, 0.1, 0.14],
+    /** How many of the berries and mushrooms are poisonous; which ones differs from world to world. */
+    poisonous: 2,
+    /** Cooking multiplies nutrition and poison by this. */
+    cookedFood: 1.6,
+    cookedPoison: 0.2,
+    /** Years until a picked plant bears again. */
+    regrowYears: 0.8,
   },
 
   genetics: {
@@ -178,5 +257,7 @@ export const CONFIG = {
   history: {
     samplesPerYear: 4,
     maxSamples: 2400,
+    /** Lines kept in the chronicle. */
+    maxEntries: 600,
   },
 };
