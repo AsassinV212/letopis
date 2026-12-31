@@ -18,6 +18,7 @@ export class LorePanel {
   private readonly empty = el('p', { className: 'muted' }, 'Пока никто ничего не открыл. Люди начинают с нуля и узнают мир на пробах.');
   private readonly onPerson: (id: number) => void;
   private shown = '';
+  private newest: Entry | null = null;
 
   constructor(onPerson: (id: number) => void) {
     this.onPerson = onPerson;
@@ -25,10 +26,14 @@ export class LorePanel {
   }
 
   update(world: World): void {
+    this.showSkills(world);
+    this.showEntries(world);
+  }
+
+  private showSkills(world: World): void {
     const living = [...world.tribes.values()].filter((t) => t.count > 0).sort((a, b) => a.id - b.id);
     const known = living.map((t) => ({ t, facts: Object.keys(t.lore).map(Number) }));
-    const last = world.chronicle.at(-1);
-    const key = `${world.seed}/${known.map(({ t, facts }) => `${t.id}:${facts.join()}`).join('/')}/${world.chronicle.length}/${last?.tick}`;
+    const key = `${world.seed}/${known.map(({ t, facts }) => `${t.id}:${facts.join()}`).join('/')}`;
     if (key === this.shown) return;
     this.shown = key;
     this.tribes.replaceChildren(...MILESTONES.map(({ name, reached }) => {
@@ -37,8 +42,18 @@ export class LorePanel {
       const list = everyone ? ['все племена'] : who.length ? who : [el('span', { className: 'muted' }, 'никто')];
       return el('li', {}, el('span', {}, name), el('span', { className: 'chips' }, ...list));
     }));
-    this.empty.hidden = world.chronicle.length > 0;
-    this.entries.replaceChildren(...world.chronicle.slice(-SHOWN).reverse().map((e) => this.line(world, e)));
+  }
+
+  /** Adds only what is new, so that a click is not lost and the list does not jump under the reader. */
+  private showEntries(world: World): void {
+    const { chronicle } = world;
+    const last = this.newest ? chronicle.lastIndexOf(this.newest) : -1;
+    if (last < 0) this.entries.replaceChildren();
+    for (const e of chronicle.slice(Math.max(last + 1, chronicle.length - SHOWN))) this.entries.prepend(this.line(world, e));
+    while (this.entries.childElementCount > SHOWN) this.entries.lastElementChild!.remove();
+    for (const b of this.entries.querySelectorAll('button')) if (!world.byId.has(Number(b.dataset.id))) b.remove();
+    this.newest = chronicle.at(-1) ?? null;
+    this.empty.hidden = chronicle.length > 0;
   }
 
   private line(world: World, e: Entry): HTMLElement {
@@ -47,7 +62,9 @@ export class LorePanel {
     const head = el('span', { className: 'muted' }, `Год ${year}. ${HOW[e.kind]}, `, chip(tribe));
     const item = el('li', { className: e.kind }, head, el('span', {}, factText(world, e.trial)));
     if (e.person && world.byId.has(e.person)) {
-      item.append(el('button', { type: 'button', className: 'link', onclick: () => this.onPerson(e.person) }, personName(e.person, world.seed)));
+      const name = el('button', { type: 'button', className: 'link', onclick: () => this.onPerson(e.person) }, personName(e.person, world.seed));
+      name.dataset.id = String(e.person);
+      item.append(name);
     }
     return item;
   }
