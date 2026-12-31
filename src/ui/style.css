@@ -117,6 +117,10 @@ summary { min-height: 28px; cursor: pointer; color: var(--muted); }
 .list > li > button { display: grid; grid-template-columns: 16px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; }
 .swatch { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--muted); }
 
+.ties { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ties button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; width: 100%; text-align: left; }
+.ties button > :last-child { grid-column: 1 / -1; font-size: 13px; }
+
 .mind { display: grid; gap: 8px; }
 .mind[hidden] { display: none; }
 .bag, .facts-known, .lore, .entries { margin: 0; padding: 0; list-style: none; }

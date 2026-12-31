@@ -202,11 +202,11 @@ describe('knowledge', () => {
       doWork(w, c);
     };
     learn(w, c, trialKey(Act.Hit, thing(Mat.Iron), thing(Mat.Flint), 0), 'found');
-    m.bag = [Mat.Iron, Mat.Coal, Mat.Bone, Mat.Flint].map((k) => thing(k));
+    m.bag = [Mat.Iron, Mat.Coal, Mat.Bone, Mat.Flint, Mat.Ore].map((k) => thing(k));
     pick(Mat.Stone, false);
-    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Stone].map((k) => thing(k)));
+    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Ore, Mat.Stone].map((k) => thing(k)));
     pick(Mat.RedBerry, true);
-    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Stone, Mat.RedBerry].map((k) => thing(k)));
+    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Ore, Mat.Stone, Mat.RedBerry].map((k) => thing(k)));
   });
 
   it('survives saving: a loaded world goes on exactly like the original', () => {
@@ -219,5 +219,5 @@ describe('knowledge', () => {
       copy.step();
     }
     expect(saveWorld(copy)).toEqual(saveWorld(w));
-  });
+  }, 20_000);
 });

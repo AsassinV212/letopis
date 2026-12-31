@@ -3,8 +3,12 @@ import { Action, type ActionId } from './brain.ts';
 import { maxEnergy, type Creature } from './creature.ts';
 import { isPlant } from './finds.ts';
 import { Trait } from './genome.ts';
+import { trespass } from './diplomacy.ts';
+import { build, buildingSite, isStanding, nearestHouse } from './houses.ts';
 import { doubt, expects, learn, loreKey, notePlace, witness, type Job, type Mind } from './mind.ts';
-import { Act, Form, Mat, Result, burnHeat, formOf, hardness, materialOf, thing, trialOf, usedUp, weaponPower, type ActId } from './things.ts';
+import {
+  Act, Form, LOG, Mat, Result, TREE, burnHeat, burnLength, formOf, hardness, isDigger, materialOf, thing, trialOf, usedUp, weaponPower, type ActId,
+} from './things.ts';
 import type { Hearth, World } from './world.ts';
 
 const P = CONFIG.people;
@@ -23,6 +27,11 @@ export function bestWeapon(m: Mind): number {
 export function weaponOf(c: Creature): number {
   const t = c.mind ? bestWeapon(c.mind) : -1;
   return t < 0 ? 0 : weaponPower(t);
+}
+
+/** How many times more a person gets out of plants thanks to the tool in the bag. */
+export function diggingOf(c: Creature): number {
+  return c.mind?.bag.some(isDigger) ? P.digging : 1;
 }
 
 function squared(dx: number, dy: number): number {
@@ -51,17 +60,23 @@ function keep(world: World, c: Creature, t: number): void {
   m.bag.push(t);
 }
 
-/** Thing -> power of the best weapon this person knows how to make of it, among those better than their own. */
+/** What a digging stick and a log for a house are worth in the bag, next to the power of weapons (up to 1). */
+const DIGGER_WORTH = 0.3;
+const HOUSE_WORTH = 2;
+
+/** Thing -> how good the best thing is that this person knows how to make of it: weapons better than their own, tools, a house. */
 function usesOf(world: World, c: Creature): Map<number, number> {
   const m = c.mind!;
   const uses = new Map<number, number>();
   const ways: { a: number; b: number; gives: number }[] = [];
   for (const k in m.lore) {
     const gives = expects(world, m, Number(k))!;
-    if (gives < 0) continue;
+    if (gives < 0 && gives !== Result.House) continue;
     const { a, b } = trialOf(Number(k));
     ways.push({ a, b, gives });
-    if (weaponPower(gives) > weaponOf(c) * BETTER) uses.set(gives, weaponPower(gives));
+    if (gives === Result.House) uses.set(gives, HOUSE_WORTH);
+    else if (isDigger(gives)) uses.set(gives, DIGGER_WORTH);
+    else if (weaponPower(gives) > weaponOf(c) * BETTER) uses.set(gives, weaponPower(gives));
   }
   let more = true;
   while (more) {
@@ -86,8 +101,13 @@ function untried(world: World, m: Mind, hearth: Hearth | null, a: number, b = -1
   const ideas: Idea[] = [];
   if (b < 0) {
     if (formOf(a) !== Form.Raw && formOf(a) !== Form.Cooked) return ideas;
-    if (isNew(Act.Eat)) ideas.push([Act.Eat, a, b]);
+    if (a !== LOG && isNew(Act.Eat)) ideas.push([Act.Eat, a, b]);
     if (hearth && isNew(Act.Heat, heatOf(hearth))) ideas.push([Act.Heat, a, b]);
+  } else if (a === TREE || b === TREE) {
+    if (formOf(a === TREE ? b : a) === Form.Edge && isNew(Act.Hit)) ideas.push([Act.Hit, a, b]);
+  } else if (a === LOG || b === LOG) {
+    // Too heavy to strike with. It can only be laid upon another.
+    if (a === b && isNew(Act.Join)) ideas.push([Act.Join, a, b]);
   } else if (Math.min(hardness(a), hardness(b)) >= 0.1 && formOf(a) !== Form.Hafted && formOf(b) !== Form.Hafted) {
     // One feels at once that soft things neither strike nor hold.
     if (isNew(Act.Hit)) ideas.push([Act.Hit, a, b]);
@@ -107,6 +127,13 @@ function nearestHearth(world: World, c: Creature, reach: number): Hearth | null 
     }
   }
   return best;
+}
+
+/** The nearest place in sight that keeps the cold away: a fire or a house. */
+export function shelterInSight(world: World, c: Creature): { x: number; y: number } | null {
+  const hearth = hearthInSight(world, c);
+  const reach = hearth ? Math.sqrt(squared(hearth.x - c.x, hearth.y - c.y)) : c.vision;
+  return nearestHouse(world, c, reach, isStanding) ?? hearth;
 }
 
 export function hearthInSight(world: World, c: Creature): Hearth | null {
@@ -196,6 +223,17 @@ function workHere(world: World, c: Creature, act: ActId, a: number, b: number, t
   return { take: null, act, a, b, x: hearth ? hearth.x : c.x, y: hearth ? hearth.y : c.y, done: 0, until: world.tick + YEAR * 0.6, trial, food: false };
 }
 
+/** Fells the tree on a tile. */
+function fell(world: World, tool: number, tile: number, trial: boolean): Job {
+  return { ...takeFrom(world, Mat.Wood, tile, trial), take: null, act: Act.Hit, a: TREE, b: tool };
+}
+
+/** The first of the things a trial needs that is not in the bag, or -1. */
+function lacks(m: Mind, a: number, b: number): number {
+  if (a !== TREE && !m.bag.includes(a)) return a;
+  return b >= 0 && (a === b ? m.bag.indexOf(a) === m.bag.lastIndexOf(a) : !m.bag.includes(b)) ? b : -1;
+}
+
 /** The next thing to do to get `goal`, using nothing but what this person knows. Null: no idea how. */
 function stepTowards(world: World, c: Creature, goal: number, depth = 0): Job | null {
   const m = c.mind!;
@@ -209,11 +247,13 @@ function stepTowards(world: World, c: Creature, goal: number, depth = 0): Job | 
     if (expects(world, m, key) !== goal) continue;
     const { act, a, b, heat } = trialOf(key);
     if (act === Act.Eat) continue;
-    let missing = m.bag.includes(a) ? -1 : a;
-    if (missing < 0 && b >= 0 && (a === b ? m.bag.indexOf(a) === m.bag.lastIndexOf(a) : !m.bag.includes(b))) missing = b;
+    const missing = lacks(m, a, b);
     let step: Job | null;
     if (missing >= 0) step = missing === goal ? null : stepTowards(world, c, missing, depth + 1);
-    else if (act !== Act.Heat) step = workHere(world, c, act, a, b, false);
+    else if (a === TREE) {
+      const tile = placeOf(world, c, Mat.Wood);
+      step = tile === undefined ? null : fell(world, b, tile, false);
+    } else if (act !== Act.Heat) step = workHere(world, c, act, a, b, false);
     else {
       const hearth = nearestHearth(world, c, c.vision * 2);
       if (hearth && heatOf(hearth) >= heat) step = workHere(world, c, act, a, b, false, hearth);
@@ -226,7 +266,7 @@ function stepTowards(world: World, c: Creature, goal: number, depth = 0): Job | 
 
 /** Hotter fuel burns longer as well. */
 function burnTicks(fuel: number): number {
-  return (P.fuelTicks * burnHeat(fuel)) / CONFIG.materials.wood.burn;
+  return P.fuelTicks * burnLength(fuel);
 }
 
 /** Brings the known fuel that is worth the trip most, among those that burn at least this hot. */
@@ -281,6 +321,19 @@ function betterWeapon(world: World, c: Creature): Job | null {
   return null;
 }
 
+/** A roof over the head: for those who have learned what logs are good for. */
+function buildHouse(world: World, c: Creature): Job | null {
+  if (!Object.keys(c.mind!.lore).some((k) => expects(world, c.mind!, Number(k)) === Result.House)) return null;
+  const site = buildingSite(world, c);
+  const step = site && stepTowards(world, c, Result.House);
+  return step && step.a === LOG && step.b === LOG ? { ...step, x: site.x, y: site.y } : step;
+}
+
+/** A stick to dig with, for those who know how to sharpen one. */
+function getDigger(world: World, c: Creature): Job | null {
+  return c.mind!.bag.some(isDigger) ? null : stepTowards(world, c, thing(Mat.Wood, Form.Edge));
+}
+
 /** Curiosity: does something with the things at hand that has not been tried yet, or fetches a thing that promises something new. */
 function tinker(world: World, c: Creature, seen: Map<number, number>): Job | null {
   const m = c.mind!;
@@ -289,15 +342,23 @@ function tinker(world: World, c: Creature, seen: Map<number, number>): Job | nul
   const ideas = m.bag.flatMap((a, i) => [
     ...untried(world, m, hearth, a), ...m.bag.slice(i + 1).flatMap((b) => untried(world, m, hearth, a, b)),
   ]);
+  const tree = seen.get(Mat.Wood);
+  if (tree !== undefined) ideas.push(...m.bag.flatMap((tool) => untried(world, m, null, TREE, tool)));
   if (ideas.length) {
     const [act, a, b] = ideas[rng.int(ideas.length)]!;
+    if (a === TREE) return fell(world, b, tree!, true);
     return workHere(world, c, act, a, b, true, act === Act.Heat ? hearth : null);
   }
   const fresh = [...seen.keys()].filter((k) => {
     const t = thing(k);
     return untried(world, m, hearth, t).length || m.bag.some((b) => untried(world, m, hearth, t, b).length);
   });
-  if (fresh.length === 0) return null;
+  if (fresh.length === 0) {
+    // One log is only a log. What could two of them be?
+    const more = tree !== undefined && m.bag.some((t) => untried(world, m, hearth, t, LOG).length);
+    const step = more ? stepTowards(world, c, LOG) : null;
+    return step?.a === TREE ? step : null;
+  }
   const material = fresh[rng.int(fresh.length)]!;
   return takeFrom(world, material, seen.get(material)!, true);
 }
@@ -315,7 +376,8 @@ export function findWork(world: World, c: Creature): boolean {
   if (m.job && !m.job.food) return true;
   if (c.age < c.maturity * 0.5) return false;
   const seen = lookAround(world, c);
-  m.job = tendFire(world, c) ?? betterWeapon(world, c) ?? (m.rest <= 0 ? tinker(world, c, seen) : null);
+  m.job = tendFire(world, c) ?? (weaponOf(c) ? null : betterWeapon(world, c)) ?? buildHouse(world, c) ?? getDigger(world, c) ??
+    betterWeapon(world, c) ?? (m.rest <= 0 ? tinker(world, c, seen) : null);
   return m.job !== null;
 }
 
@@ -367,10 +429,15 @@ export function cutPiece(world: World, c: Creature, carcass: { meat: number }): 
   learn(world, c, loreKey(world, Act.Eat, thing(Mat.Meat), -1, 0), 'found');
 }
 
+function tileOf(world: World, { x, y }: { x: number; y: number }): number {
+  return Math.floor(y) * world.terrain.size + Math.floor(x);
+}
+
 /** The way is blocked or took too long. */
 export function giveUp(world: World, c: Creature): void {
   const { job } = c.mind!;
   if (job?.take) forgetPlace(world, c, materialOf(job.a), job.take.tile);
+  else if (job?.a === TREE) forgetPlace(world, c, Mat.Wood, tileOf(world, job));
   c.mind!.job = null;
 }
 
@@ -401,9 +468,15 @@ export function doWork(world: World, c: Creature): void {
     if (job.food && job.trial) m.job = { ...workHere(world, c, Act.Eat, job.a, -1, true), food: true };
     return;
   }
-  if (++job.done < (job.act === Act.Eat ? P.eatTicks : P.workTicks)) return;
+  if (++job.done < workTime(job)) return;
   m.job = null;
   tryOut(world, c, job);
+}
+
+function workTime({ act, a, b }: Job): number {
+  if (act === Act.Eat) return P.eatTicks;
+  if (a === TREE) return P.fellTicks / hardness(b);
+  return act === Act.Join && a === LOG && b === LOG ? P.buildTicks : P.workTicks;
 }
 
 function take(world: World, c: Creature, material: number, tile: number, food: boolean): void {
@@ -414,17 +487,24 @@ function take(world: World, c: Creature, material: number, tile: number, food: b
   }
   if (material === Mat.Wood) world.plants.trees[tile]! -= 0.03;
   else world.finds.pick(tile, world.tick);
+  trespass(world, c, c.x, c.y);
   // What is about to be eaten stays in the hand.
   if (food) m.bag.push(thing(material));
   else keep(world, c, thing(material));
 }
 
-function tryOut(world: World, c: Creature, { act, a, b, trial }: Job): void {
+function tryOut(world: World, c: Creature, job: Job): void {
+  const { act, a, b, trial } = job;
   const m = c.mind!;
   const { rng, climate } = world;
   const hearth = act === Act.Heat ? nearestHearth(world, c, 1.6) : null;
   if (act === Act.Heat && !hearth) return;
-  if (!m.bag.includes(a) || (b >= 0 && (a === b ? m.bag.indexOf(a) === m.bag.lastIndexOf(a) : !m.bag.includes(b)))) return;
+  if (lacks(m, a, b) >= 0) return;
+  const { trees } = world.plants;
+  if (a === TREE && trees[tileOf(world, job)]! <= WOODED) {
+    forgetPlace(world, c, Mat.Wood, tileOf(world, job));
+    return;
+  }
   const heat = hearth ? heatOf(hearth) : 0;
   const key = loreKey(world, act, a, b, heat);
   let result = world.things.result({ act, a, b, heat });
@@ -442,7 +522,15 @@ function tryOut(world: World, c: Creature, { act, a, b, trial }: Job): void {
 
   for (const t of usedUp({ act, a, b, heat }, result)) drop(m, t);
   if (result >= 0) {
+    if (a === TREE) {
+      trees[tileOf(world, job)]! -= P.felled;
+      trespass(world, c, job.x, job.y);
+    }
     keep(world, c, result);
+  } else if (result === Result.House) {
+    build(world, c, 2);
+  } else if (result === Result.Sign) {
+    // Lines that mean something to whoever knows them. What they are good for shows when tribes come to terms.
   } else if (result === Result.Fire) {
     world.lightHearth(c.x, c.y);
   } else if (result === Result.Fuel) {

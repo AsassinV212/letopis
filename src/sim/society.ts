@@ -81,6 +81,7 @@ export function regroup(world: World): void {
     if (tribe.count === 0) {
       if (!tribe.ended) world.note({ tick: world.tick, kind: 'gone', tribe: tribe.id, trial: 0, person: 0 });
       endTribe(tribe, world.tick);
+      world.relations.end(tribe.id);
     } else tribe.home = world.homeOf(tribe.id);
   }
 }
@@ -101,6 +102,10 @@ function settleBand(world: World, tribe: Tribe, band: Creature[], main: boolean,
 
 function branchOff(world: World, parent: Tribe, band: Creature[]): void {
   const child = world.newTribe(parent);
+  for (const id of child.met) {
+    const trust = id === parent.id ? CONFIG.diplomacy.kinship : (world.relations.of(id, parent.id)?.trust ?? 0) * CONFIG.diplomacy.inherited;
+    if (!world.tribes.get(id)!.ended) world.relations.start(child.id, id, trust, world.tick);
+  }
   const gone = new Set(band);
   const rest = world.creatures.filter((c) => c.tribe === parent.id && c.alive && !gone.has(c));
   move(band, parent, child);
@@ -110,6 +115,7 @@ function branchOff(world: World, parent: Tribe, band: Creature[]): void {
   for (let i = 0; i < land.owner.length; i++) {
     if (land.owner[i] === parent.id && closest(band, land.middle(i)) < closest(rest, land.middle(i))) land.owner[i] = child.id;
   }
+  for (const h of world.houses) if (h.tribe === parent.id && closest(band, h) < closest(rest, h)) h.tribe = child.id;
   child.home = world.homeOf(child.id);
   world.note({ tick: world.tick, kind: 'split', tribe: child.id, trial: 0, person: 0, other: parent.id });
 }
@@ -122,8 +128,10 @@ function join(world: World, from: Tribe, to: Tribe, band: Creature[]): void {
   if (from.count > 0) return;
   const { land } = world;
   for (let i = 0; i < land.owner.length; i++) if (land.owner[i] === from.id) land.owner[i] = to.id;
+  for (const h of world.houses) if (h.tribe === from.id) h.tribe = to.id;
   world.note({ tick: world.tick, kind: 'joined', tribe: from.id, trial: 0, person: 0, other: to.id });
   endTribe(from, world.tick);
+  world.relations.end(from.id);
 }
 
 function move(band: Creature[], from: Tribe, to: Tribe): void {
@@ -146,5 +154,6 @@ export function meet(world: World, a: Tribe, b: Tribe): void {
   if (a.met.includes(b.id)) return;
   a.met.push(b.id);
   b.met.push(a.id);
+  world.relations.start(a.id, b.id, 0, world.tick);
   world.note({ tick: world.tick, kind: 'met', tribe: a.id, trial: 0, person: 0, other: b.id });
 }

@@ -1,6 +1,8 @@
 import { CONFIG } from '../config.ts';
 import { embody, newState, type Creature, type CreatureState } from './creature.ts';
 import type { Sample } from './history.ts';
+import type { Relation } from './diplomacy.ts';
+import type { House } from './houses.ts';
 import { copyMind, newMind, type Entry } from './mind.ts';
 import type { Species } from './species.ts';
 import { Knowledge } from './knowledge.ts';
@@ -33,6 +35,9 @@ export interface Save {
   /** Missing in worlds saved before things and discoveries appeared. */
   chronicle?: Entry[];
   hearths?: Hearth[];
+  houses?: House[];
+  /** Missing in worlds saved before tribes came to terms. */
+  relations?: Relation[];
   picked?: [number, number][];
   history: Sample[];
   known: string;
@@ -89,6 +94,8 @@ export function saveWorld(w: World): Save {
     land: { owner: pack(w.land.owner), hold: pack(w.land.hold) },
     chronicle: w.chronicle.map((e) => ({ ...e })),
     hearths: w.hearths.map((h) => ({ ...h })),
+    houses: w.houses.map((h) => ({ ...h })),
+    relations: [...w.relations.all.values()].map((r) => ({ ...r, speakers: [...r.speakers] })),
     picked: [...w.finds.bare],
     history: w.history.slice(),
     known: pack(w.knowledge.known),
@@ -112,6 +119,7 @@ export function loadWorld(save: Save): World {
   for (const s of save.species) w.species.all.set(s.id, { ...s, centre: [...s.centre] });
   w.chronicle = (save.chronicle ?? []).map((e) => ({ ...e }));
   w.hearths = (save.hearths ?? []).map((h) => ({ ...h }));
+  w.houses = (save.houses ?? []).map((h) => ({ ...h }));
   for (const [tile, until] of save.picked ?? []) w.finds.bare.set(tile, until);
   for (const { genes, ...state } of save.creatures) {
     // Saves made before a field existed get its starting value.
@@ -138,6 +146,15 @@ export function loadWorld(save: Save): World {
       id: t.id, name: t.name, bornTick: t.bornTick, ended, parent: t.parent ?? 0, dye: t.dye ?? (t.id - 1) % DYES, count: t.count,
       lore: { ...t.lore }, map, places: { ...t.places }, home: t.home ? { ...t.home } : null, met: [...(t.met ?? others)],
     });
+  }
+  if (save.relations) {
+    for (const r of save.relations) {
+      w.relations.start(r.a, r.b, 0, 0);
+      Object.assign(w.relations.of(r.a, r.b)!, { ...r, speakers: [...r.speakers] });
+    }
+  } else {
+    // Acquaintances of old worlds start from scratch.
+    for (const t of w.tribes.values()) for (const id of t.met) if (t.id < id && !t.ended && !w.tribes.get(id)!.ended) w.relations.start(t.id, id, 0, w.tick);
   }
   w.plants.herbs.set(unpackFloats(save.herbs));
   w.plants.trees.set(unpackFloats(save.trees));

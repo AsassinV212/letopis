@@ -1,8 +1,9 @@
 import { CONFIG } from '../config.ts';
+import { Pact, isSigned } from '../sim/diplomacy.ts';
 import type { Tribe } from '../sim/tribes.ts';
 import type { World } from '../sim/world.ts';
 import type { Camera } from './camera.ts';
-import { INK, PAPER } from './palette.ts';
+import { BRICK, INK, PAPER } from './palette.ts';
 import { cloak } from './people.ts';
 
 /** Tiles between the nodes of the smoothed picture of a territory. */
@@ -59,6 +60,50 @@ export class Borders {
       ctx.setLineDash([7 * pixel, 3.5 * pixel]);
       ctx.stroke(outline);
       ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  /** Agreements as threads from home to home: signed ones with a seal, words as dots. The chronicler shows only what is signed. */
+  drawTies(ctx: CanvasRenderingContext2D, camera: Camera, viewer: number): void {
+    if (camera.scale > NAMES_UNTIL) return;
+    const spots = new Map(this.list.map((b) => [b.tribe.id, b]));
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const r of this.world.relations.all.values()) {
+      if (!r.pact || (viewer ? r.a !== viewer && r.b !== viewer : !isSigned(r.pact))) continue;
+      const from = spots.get(r.a);
+      const to = spots.get(r.b);
+      if (!from || !to) continue;
+      const ax = camera.toScreenX(from.x);
+      const ay = camera.toScreenY(from.y);
+      const bx = camera.toScreenX(to.x);
+      const by = camera.toScreenY(to.y);
+      const mx = (ax + bx) / 2 + (by - ay) * 0.12;
+      const my = (ay + by) / 2 - (bx - ax) * 0.12;
+      const thread = () => {
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(mx, my, bx, by);
+        ctx.stroke();
+      };
+      const signed = isSigned(r.pact);
+      ctx.setLineDash(signed ? [] : [1, 6]);
+      ctx.strokeStyle = signed ? BRICK : INK;
+      ctx.globalAlpha = signed ? 0.75 : 0.6;
+      ctx.lineWidth = r.pact === Pact.Alliance ? 4 : 2;
+      thread();
+      if (r.pact === Pact.Alliance) {
+        ctx.strokeStyle = PAPER;
+        ctx.lineWidth = 1.4;
+        thread();
+      }
+      if (!signed) continue;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = BRICK;
+      ctx.beginPath();
+      ctx.arc((ax + 2 * mx + bx) / 4, (ay + 2 * my + by) / 4, 4, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }

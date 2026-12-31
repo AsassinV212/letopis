@@ -10,6 +10,7 @@ import { bodyLength, drawFigure, drawSketch, type Pose } from './creatures.ts';
 import { MapLayer } from './mapLayer.ts';
 import { INK } from './palette.ts';
 import { cloak, drawPersonFigure, drawPersonSketch } from './people.ts';
+import { drawHouse } from './houses.ts';
 import { Parchment } from './parchment.ts';
 import { drawHearth, drawThing } from './things.ts';
 
@@ -134,9 +135,11 @@ export class Renderer {
     this.drawFinds();
     this.drawNotes();
     this.drawCarcasses();
+    this.drawHouses();
     this.drawHearths();
     this.drawCreatures(dt, speed);
     this.drawFires();
+    this.borders.drawTies(ctx, camera, this.viewer);
     this.borders.drawNames(ctx, camera);
     this.drawNight(dt, speed);
     this.drawGlow();
@@ -262,6 +265,23 @@ export class Renderer {
       ctx.lineWidth = 1.5;
       ctx.stroke();
       drawThing(ctx, thing(Number(material)), x, y, r * 0.65);
+    }
+  }
+
+  private drawHouses(): void {
+    const { ctx, camera } = this;
+    const s = Math.max(6, camera.scale * 1.7);
+    const { known } = this.chart;
+    const n = this.world.terrain.size;
+    const rows = this.world.houses.filter((h) => {
+      if (!known[Math.floor(h.y) * n + Math.floor(h.x)]) return false;
+      const x = camera.toScreenX(h.x);
+      const y = camera.toScreenY(h.y);
+      return x > -s && y > -s && x < camera.width + s && y < camera.height + s;
+    });
+    rows.sort((a, b) => a.y - b.y);
+    for (const h of rows) {
+      drawHouse(ctx, h, cloak(this.world.tribes.get(h.tribe)!.dye), camera.toScreenX(h.x), camera.toScreenY(h.y + 0.4), s);
     }
   }
 

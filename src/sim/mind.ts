@@ -1,6 +1,7 @@
 import { CONFIG } from '../config.ts';
 import type { Creature } from './creature.ts';
 import { Trait } from './genome.ts';
+import { parley, type PactId } from './diplomacy.ts';
 import { meet, tellOf } from './society.ts';
 import { Act, Result, trialKey, trialOf, type ActId } from './things.ts';
 import type { Tribe } from './tribes.ts';
@@ -44,7 +45,7 @@ export interface Mind {
 }
 
 /** What happens to knowledge, and what happens to tribes. */
-export type EventKind = 'found' | 'heard' | 'lost' | 'split' | 'joined' | 'met' | 'gone';
+export type EventKind = 'found' | 'heard' | 'lost' | 'split' | 'joined' | 'met' | 'gone' | 'pact' | 'broken' | 'lapsed';
 
 /** A line of the chronicle. `trial` means something only for the first three kinds. */
 export interface Entry {
@@ -54,8 +55,10 @@ export interface Entry {
   trial: number;
   /** Who did it, 0 when nobody in particular. */
   person: number;
-  /** The other tribe: the one split from, joined or met. */
+  /** The other tribe: the one split from, joined, met or agreed with. */
   other?: number;
+  /** What was agreed on, broken off or forgotten. */
+  pact?: PactId;
   /** Nobody else on the island knew it before, or nobody knows it any more. */
   wide?: boolean;
 }
@@ -122,11 +125,15 @@ export function witness(world: World, c: Creature, key: number, knows: boolean):
 
 /** A person tells a neighbour one thing they know. Sociable people talk more. */
 export function teach(world: World, c: Creature, pupil: Creature): void {
-  const chance = P.teachChance * 2 * c.genome[Trait.Social]! * (pupil.tribe === c.tribe ? 1 : P.strangerTalk);
+  const openness = pupil.tribe === c.tribe ? 1 : CONFIG.diplomacy.openness[world.relations.pact(c.tribe, pupil.tribe)]!;
+  const chance = P.teachChance * 2 * c.genome[Trait.Social]! * openness;
   if (world.rng.next() >= chance) return;
   const known: number[] = [];
   for (const key in c.mind!.lore) if (c.mind!.lore[key]! > 0) known.push(Number(key));
-  if (c.tribe !== pupil.tribe) describe(world, world.tribes.get(c.tribe)!, world.tribes.get(pupil.tribe)!);
+  if (c.tribe !== pupil.tribe) {
+    describe(world, world.tribes.get(c.tribe)!, world.tribes.get(pupil.tribe)!);
+    parley(world, c, pupil);
+  }
   if (known.length === 0) return;
   learn(world, pupil, known[world.rng.int(known.length)]!, 'heard');
 }

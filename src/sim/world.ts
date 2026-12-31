@@ -7,7 +7,9 @@ import { embody, growth, lifespanFor, maxEnergy, newState, type Creature } from 
 import { Trait, breed, founderGenome, randomStock, type Genome } from './genome.ts';
 import { Grid } from './grid.ts';
 import { addSample, takeSample, type Sample } from './history.ts';
+import { Relations, intermarry, keepWord } from './diplomacy.ts';
 import { Finds } from './finds.ts';
+import { burnDown, isStanding, nearestHouse, rot, type House } from './houses.ts';
 import { Knowledge } from './knowledge.ts';
 import { fade, newMind, recount, type Entry } from './mind.ts';
 import { Plants } from './plants.ts';
@@ -57,12 +59,14 @@ export class World {
   /** What the tribes discovered and forgot, oldest first. */
   chronicle: Entry[] = [];
   hearths: Hearth[] = [];
+  houses: House[] = [];
   readonly species: SpeciesBook;
   readonly rng: Rng;
   readonly grid: Grid<Creature>;
   readonly carcassGrid: Grid<Carcass>;
   /** Every tribe that ever lived here, by id. */
   readonly tribes = new Map<number, Tribe>();
+  readonly relations = new Relations();
   readonly byId = new Map<number, Creature>();
   readonly history: Sample[] = [];
   readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, poison: 0, player: 0 };
@@ -120,6 +124,7 @@ export class World {
     climate.update(this.tick, rng);
     plants.grow(this.tick, climate, rng);
     plants.burn(climate, rng);
+    burnDown(this);
     this.grid.rebuild(this.creatures);
     this.carcassGrid.rebuild(this.carcasses);
 
@@ -159,6 +164,8 @@ export class World {
     this.finds.forgetOld(this.tick);
     for (const c of this.creatures) if (c.mind) fade(c.mind);
     regroup(this);
+    keepWord(this);
+    rot(this);
     this.land.fade();
     recount(this);
   }
@@ -191,7 +198,7 @@ export class World {
       const dy = h.y - c.y;
       if (dx * dx + dy * dy < P.hearthReach * P.hearthReach) return true;
     }
-    return false;
+    return nearestHouse(this, c, P.houseReach, isStanding) !== null;
   }
 
   kill(c: Creature, cause: DeathCause): void {
@@ -227,6 +234,7 @@ export class World {
     child.memY = mother.memY;
     child.memValue = mother.memValue;
     this.births++;
+    if (mother.tribe) intermarry(this, mother.tribe, father.tribe);
     this.newborn.push(child);
   }
 

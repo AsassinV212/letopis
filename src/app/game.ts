@@ -65,7 +65,7 @@ export class Game {
       save: () => this.store(`world-${Date.now()}`, true),
       load: (key) => this.load(key),
       remove: removeWorld,
-      create: (text: string, settlers: Settlers) => this.replace(new World(text ? seedFromText(text) : randomSeed(), settlers), 'Новый мир создан'),
+      create: (text: string, settlers: Settlers, size: number) => this.replace(new World(text ? seedFromText(text) : randomSeed(), settlers, size), 'Новый мир создан'),
       list: listWorlds,
     });
     this.buildTabs();
