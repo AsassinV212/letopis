@@ -122,9 +122,9 @@ test('living tribes hold land, know different parts of the island and nothing th
   // ...and tribes from before they had maps of their own start with the common one.
   const old = JSON.parse(JSON.stringify(saveWorld(w))) as Save;
   delete old.land;
-  old.tribes = old.tribes!.filter((t) => !t.ended).map(({ id, name, bornTick, count, lore }) => ({ id, name, bornTick, count, lore }) as NonNullable<Save['tribes']>[0]);
+  old.tribes = old.tribes!.map(({ id, name, bornTick, count, lore }) => ({ id, name, bornTick, count, lore }) as NonNullable<Save['tribes']>[0]);
   const loaded = loadWorld(old);
-  for (const t of loaded.tribes.values()) expect(t.map.count).toBe(loaded.knowledge.count);
+  for (const t of loaded.tribes.values()) if (t.count) expect(t.map.count).toBe(loaded.knowledge.count);
   for (let i = 0; i < YEAR; i++) loaded.step();
   expect(loaded.creatures.some((c) => c.tribe)).toBe(true);
 }, 60_000);

@@ -124,12 +124,13 @@ export function loadWorld(save: Save): World {
   }
   for (const t of save.tribes ?? []) {
     const memory = CONFIG.people.mapYears * 4;
-    const map = new Knowledge(t.ended ? 0 : w.terrain.size, memory);
+    const ended = t.ended ?? (t.count ? 0 : save.tick);
+    const map = new Knowledge(ended ? 0 : w.terrain.size, memory);
     // Before tribes had maps of their own they shared the common one.
-    map.load(t.chart === undefined ? w.knowledge.known.map((k) => k * memory) : unpack(t.chart));
+    if (!ended) map.load(t.chart === undefined ? w.knowledge.known.map((k) => k * memory) : unpack(t.chart));
     const others = save.tribes!.map((o) => o.id).filter((id) => id !== t.id);
     w.tribes.set(t.id, {
-      id: t.id, name: t.name, bornTick: t.bornTick, ended: t.ended ?? 0, parent: t.parent ?? 0, dye: t.dye ?? (t.id - 1) % DYES, count: t.count,
+      id: t.id, name: t.name, bornTick: t.bornTick, ended, parent: t.parent ?? 0, dye: t.dye ?? (t.id - 1) % DYES, count: t.count,
       lore: { ...t.lore }, map, places: { ...t.places }, home: t.home ? { ...t.home } : null, met: [...(t.met ?? others)],
     });
   }

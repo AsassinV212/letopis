@@ -210,9 +210,9 @@ export class TribesPanel {
   }
 }
 
-/** Worth a line in the chronicle of the island: not every tribe that learns what others knew before. */
+/** Worth a line in the chronicle of the island. Not every tribe that learns what others knew before is. */
 function isBig(e: Entry): boolean {
-  return e.wide === true || !HOW[e.kind];
+  return e.wide !== false;
 }
 
 function chip(t: Tribe): HTMLElement {

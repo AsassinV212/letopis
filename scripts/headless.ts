@@ -69,17 +69,16 @@ function run(seed: number, years: number): Report {
   const end = years * CONFIG.time.ticksPerYear;
   const steps: Record<string, number> = {};
   const lore = { found: 0, heard: 0, lost: 0, split: 0, joined: 0, met: 0, gone: 0 };
-  while (world.tick < end && world.creatures.length > 0) {
-    world.step();
-    // Entries are made during the step that has just ended or right after its tick was counted.
-    for (let i = world.chronicle.length - 1; i >= 0 && world.chronicle[i]!.tick >= world.tick - 1; i--) {
-      const e = world.chronicle[i]!;
-      if (e.tick === world.tick - 1 && e.kind === 'lost') continue;
-      lore[e.kind]++;
-      const step = stepOf(world, e.trial);
-      if (step && e.kind !== 'lost') steps[step] ??= Math.floor(world.year);
-    }
-  }
+  // Counted as they are written down: the chronicle itself is trimmed, and its ticks may be one ahead of a step.
+  const note = world.note.bind(world);
+  world.note = (e) => {
+    note(e);
+    lore[e.kind]++;
+    if (e.kind !== 'found' && e.kind !== 'heard') return;
+    const step = stepOf(world, e.trial);
+    if (step) steps[step] ??= Math.floor(world.year);
+  };
+  while (world.tick < end && world.creatures.length > 0) world.step();
   const minds = world.creatures.flatMap((c) => (c.mind ? [c.mind] : []));
   const keepers: Record<string, number> = {};
   for (const m of minds) {
