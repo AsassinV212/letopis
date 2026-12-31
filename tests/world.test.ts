@@ -55,7 +55,6 @@ test('people from saves made before things existed start with empty hands and go
   delete save.picked;
   for (const t of save.tribes!) {
     delete (t as Partial<typeof t>).lore;
-    delete (t as Partial<typeof t>).fire;
   }
   for (const c of save.creatures) delete (c as Partial<typeof c>).mind;
   const w = loadWorld(save);

@@ -188,8 +188,10 @@ export const CONFIG = {
     /** Ticks it takes to eat something out of the hand. */
     eatTicks: 15,
     trialPauseYears: 0.5,
-    /** Pull of unfinished work against the other actions. */
-    workPull: 0.5,
+    /** How often, in ticks, people think over what they need and what they could try, whatever they are doing. */
+    planTicks: 60,
+    /** Hurt worse than this, people rest instead of getting on with their plans. */
+    fitForWork: 0.6,
     /** Chance to make fire by rubbing wood in ordinary weather. */
     rubChance: 0.12,
     /** Weapons: a power of 1 adds this share to a blow and to the defence. */

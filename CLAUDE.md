@@ -42,7 +42,9 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
   - `mind.ts`: bag, memory and job of a person, teaching, the chronicle. What is known lasts for life and is lost
     to the tribe when its last keeper dies; only doubts ("nothing comes of it") fade
   - `work.ts`: how people use what they know (food, fire, weapons) and what they try out of curiosity.
-    Plans may use nothing but the person's own `lore`
+    Plans may use nothing but the person's own `lore`. They come from need and curiosity, not from the brain's
+    wish to explore, and fill the spare time (rest, herd). Tied to one brain output, a craft dies out within
+    a hundred years although everybody remembers it: brains drift
   - `knowledge.ts`: who knows which tiles. One common knower now, one per tribe in stage 3
   - `serialize.ts`: full state; a loaded world must continue identically (tested).
     A new field in `CreatureState` is saved automatically, new world state must be added by hand

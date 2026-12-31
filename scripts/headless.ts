@@ -38,8 +38,14 @@ interface Report {
   lore: Record<Entry['kind'], number>;
   /** What the average living person knows. */
   facts: number;
+  /** Step of development -> how many of the living know it at the end. */
+  keepers: Record<string, number>;
+  /** People with a spear and with something of iron, burning hearths at the end. */
+  inUse: { spears: number; iron: number; hearths: number };
   seconds: number;
 }
+
+const STEPS = ['fire', 'spear', 'cooking', 'coal fire', 'IRON', 'iron knife', 'iron spear'];
 
 /** Step of development a piece of knowledge belongs to. */
 function stepOf(world: World, key: number): string | null {
@@ -73,6 +79,12 @@ function run(seed: number, years: number): Report {
     }
   }
   const minds = world.creatures.flatMap((c) => (c.mind ? [c.mind] : []));
+  const keepers: Record<string, number> = {};
+  for (const m of minds) {
+    const known = Object.keys(m.lore).map(Number).filter((k) => m.lore[k]! > 0);
+    for (const step of new Set(known.map((k) => stepOf(world, k)))) if (step) keepers[step] = (keepers[step] ?? 0) + 1;
+  }
+  const having = (test: (t: number) => boolean) => minds.filter((m) => m.bag.some(test)).length;
   let generation = 0;
   for (const c of world.creatures) if (!c.tribe) generation = Math.max(generation, c.generation);
   return {
@@ -80,6 +92,7 @@ function run(seed: number, years: number): Report {
     known: world.knowledge.count / world.terrain.size ** 2, seconds: (performance.now() - started) / 1000,
     steps, lore, facts: minds.reduce((sum, m) => sum + Object.values(m.lore).filter((v) => v > 0).length, 0) / Math.max(1, minds.length),
     tribes: [[...world.tribes.values()].filter((t) => t.count > 0).length, world.tribes.size],
+    keepers, inUse: { spears: having((t) => formOf(t) === Form.Hafted), iron: having((t) => materialOf(t) === Mat.Iron), hearths: world.hearths.length },
   };
 }
 
@@ -141,6 +154,8 @@ if (!isMainThread) {
     const people = r.history.map((s) => s.people ?? 0);
     console.log(`   people end ${people.at(-1)}, min ${Math.min(...people)}, max ${Math.max(...people)} | tribes ${r.tribes[0]} of ${r.tribes[1]}`);
     console.log(`   first years: ${Object.entries(r.steps).map(([k, v]) => `${k} ${v}`).join(', ')} | found ${r.lore.found}, heard ${r.lore.heard}, lost ${r.lore.lost} | ${r.facts.toFixed(1)} facts per person`);
+    const { spears, iron, hearths } = r.inUse;
+    console.log(`   at the end: known to ${STEPS.map((k) => `${k} ${r.keepers[k] ?? 0}`).join(', ')} | people with a spear ${spears}, with iron ${iron}, hearths ${hearths}`);
     console.log(`   shift in initial sd: ${j.shifts.map((s) => `${s.name} ${s.sd >= 0 ? '+' : ''}${s.sd.toFixed(1)}`).join(', ')}`);
     console.log(`   births ${r.births}, deaths ${Object.entries(r.deaths).map(([k, v]) => `${k} ${v}`).join(', ')}`);
     if (process.argv.includes('--trace')) {
@@ -149,7 +164,7 @@ if (!isMainThread) {
     }
   }
   console.log(`\nPeople alive in ${reports.filter((r) => (r.history.at(-1)!.people ?? 0) > 0).length}, hunters in ${reports.filter((r) => r.history.at(-1)!.hunters > 0).length} of ${total} worlds`);
-  for (const step of ['fire', 'spear', 'cooking', 'coal fire', 'IRON', 'iron knife', 'iron spear']) {
+  for (const step of STEPS) {
     const when = reports.flatMap((r) => r.steps[step] ?? []).sort((a, b) => a - b);
     console.log(`${step}: in ${when.length} of ${total} worlds${when.length ? `, years ${when.join(', ')}` : ''}`);
   }

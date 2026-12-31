@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config.ts';
-import { Trait } from '../src/sim/genome.ts';
+import { Action, SENSE_COUNT, Sense } from '../src/sim/brain.ts';
+import { TRAIT_COUNT, Trait } from '../src/sim/genome.ts';
 import { doubt, expects, fade, learn, recount } from '../src/sim/mind.ts';
 import { loadWorld, saveWorld } from '../src/sim/serialize.ts';
 import { Act, Form, Mat, Result, Things, thing, trialKey, trialOf, weaponPower } from '../src/sim/things.ts';
-import { doWork, forage, isGone } from '../src/sim/work.ts';
+import { doWork, findWork, forage, isGone, weaponOf } from '../src/sim/work.ts';
 import { World } from '../src/sim/world.ts';
 
 const FOODS = [Mat.RedBerry, Mat.BlueBerry, Mat.WhiteBerry, Mat.BrownMushroom, Mat.RedMushroom];
@@ -161,6 +162,51 @@ describe('knowledge', () => {
     expect(isGone(w, near!, near!.mind!.job!)).toBe(false);
     finds.pick(tile, w.tick);
     expect(isGone(w, near!, near!.mind!.job!)).toBe(true);
+  });
+
+  it('is put to use even by those whose brain does not care to explore', () => {
+    const w = new World(5);
+    const people = w.creatures.filter((o) => o.mind);
+    const knife = thing(Mat.Stone, Form.Edge);
+    for (const c of people) {
+      c.genome[TRAIT_COUNT + Action.Explore * SENSE_COUNT + Sense.Bias] = -0.6;
+      learn(w, c, trialKey(Act.Hit, thing(Mat.Stone), thing(Mat.Stone), 0), 'found');
+      learn(w, c, trialKey(Act.Join, thing(Mat.Wood), knife, 0), 'found');
+    }
+    while (w.year < 2) w.step();
+    const armed = people.filter((c) => c.alive && weaponOf(c) > weaponPower(knife)).length;
+    expect(armed).toBeGreaterThan(people.length / 3);
+  });
+
+  it('curiosity leaves alone what holds nothing new', () => {
+    const w = new World(5);
+    const c = w.creatures.find((o) => o.mind)!;
+    c.age = c.maturity;
+    w.plants.trees.fill(0);
+    w.finds.kind.fill(0);
+    w.finds.kind[Math.floor(c.y) * w.terrain.size + Math.floor(c.x)] = Mat.Stone + 1;
+    expect(findWork(w, c)).toBe(true);
+    c.mind!.job = null;
+    doubt(c, trialKey(Act.Eat, thing(Mat.Stone), -1, 0));
+    expect(findWork(w, c)).toBe(false);
+  });
+
+  it('decides what falls out of a full bag, and food in the hand pushes nothing out', () => {
+    const w = new World(5);
+    const c = w.creatures.find((o) => o.mind)!;
+    const m = c.mind!;
+    const tile = Math.floor(c.y) * w.terrain.size + Math.floor(c.x);
+    const pick = (material: number, food: boolean) => {
+      w.finds.kind[tile] = material + 1;
+      m.job = { take: { tile }, act: Act.Eat, a: thing(material), b: -1, x: c.x, y: c.y, done: 0, until: Infinity, trial: false, food };
+      doWork(w, c);
+    };
+    learn(w, c, trialKey(Act.Hit, thing(Mat.Iron), thing(Mat.Flint), 0), 'found');
+    m.bag = [Mat.Iron, Mat.Coal, Mat.Bone, Mat.Flint].map((k) => thing(k));
+    pick(Mat.Stone, false);
+    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Stone].map((k) => thing(k)));
+    pick(Mat.RedBerry, true);
+    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Stone, Mat.RedBerry].map((k) => thing(k)));
   });
 
   it('survives saving: a loaded world goes on exactly like the original', () => {

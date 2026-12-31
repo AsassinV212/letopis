@@ -14,7 +14,7 @@ import { Plants } from './plants.ts';
 import { Rng } from './rng.ts';
 import { SpeciesBook } from './species.ts';
 import { Biome, Terrain } from './terrain.ts';
-import { Result, Things, trialOf } from './things.ts';
+import { Things } from './things.ts';
 import { settle, tribeName, type Settlers, type Tribe } from './tribes.ts';
 
 const C = CONFIG.creatures;
@@ -148,10 +148,6 @@ export class World {
     this.finds.forgetOld(this.tick);
     for (const c of this.creatures) if (c.mind) fade(c.mind);
     recount(this);
-    for (const t of this.tribes.values()) {
-      t.fire = false;
-      for (const k in t.lore) if (this.things.result(trialOf(Number(k))) === Result.Fire) t.fire = true;
-    }
   }
 
   private warmed(c: Creature): boolean {
@@ -305,7 +301,7 @@ export class World {
 
   private foundTribe(x: number, y: number, size: number): void {
     const id = this.tribes.size + 1;
-    this.tribes.set(id, { id, name: tribeName(id, this.seed), bornTick: this.tick, count: 0, lore: {}, fire: false });
+    this.tribes.set(id, { id, name: tribeName(id, this.seed), bornTick: this.tick, count: 0, lore: {} });
     const traits = P.traits.map(([low, high]) => this.rng.range(low, high));
     const from = this.newborn.length;
     this.placeStock(x, y, size, traits, 3, 0, id);

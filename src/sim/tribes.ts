@@ -8,8 +8,6 @@ export interface Tribe {
   count: number;
   /** Trial -> how many members know what comes of it. */
   lore: Record<number, number>;
-  /** Someone here knows how to make fire. */
-  fire: boolean;
 }
 
 /** Who settles the island first: exact tribe sizes, or a number of people to split by chance. */

@@ -1,4 +1,5 @@
 import { CONFIG } from '../config.ts';
+import { Action, type ActionId } from './brain.ts';
 import { maxEnergy, type Creature } from './creature.ts';
 import { isPlant } from './finds.ts';
 import { Trait } from './genome.ts';
@@ -8,7 +9,8 @@ import type { Hearth, World } from './world.ts';
 
 const P = CONFIG.people;
 const YEAR = CONFIG.time.ticksPerYear;
-const WOOD = thing(Mat.Wood);
+/** A weapon is worth the trouble when it is this much better than the own one. */
+const BETTER = 1.1;
 /** A tile with more trees than this gives wood. */
 const WOODED = 0.4;
 
@@ -32,14 +34,66 @@ function drop(m: Mind, t: number): void {
   if (i >= 0) m.bag.splice(i, 1);
 }
 
-/** Puts a thing into the bag. When it is full the oldest thing falls out, but never the best weapon. */
-function keep(m: Mind, t: number): void {
-  if (m.bag.length >= P.bag) {
+/** Puts a thing into the bag. Out of a full one falls the oldest of the things that mean least to this person. */
+function keep(world: World, c: Creature, t: number): void {
+  const m = c.mind!;
+  while (m.bag.length >= P.bag) {
     const weapon = bestWeapon(m);
-    const i = m.bag.findIndex((o) => o !== weapon);
-    m.bag.splice(Math.max(0, i), 1);
+    const uses = usesOf(world, c);
+    const worth = m.bag.map((o, i) => {
+      if (o === weapon) return Infinity;
+      const others = [-1, t, ...m.bag.filter((_, k) => k !== i)];
+      // The harder a thing that has not been tried out yet, the more it promises.
+      return Math.max(uses.get(o) ?? 0, others.some((b) => untried(world, m, null, o, b).length) ? hardness(o) : 0);
+    });
+    m.bag.splice(worth.indexOf(Math.min(...worth)), 1);
   }
   m.bag.push(t);
+}
+
+/** Thing -> power of the best weapon this person knows how to make of it, among those better than their own. */
+function usesOf(world: World, c: Creature): Map<number, number> {
+  const m = c.mind!;
+  const uses = new Map<number, number>();
+  const ways: { a: number; b: number; gives: number }[] = [];
+  for (const k in m.lore) {
+    const gives = expects(world, m, Number(k))!;
+    if (gives < 0) continue;
+    const { a, b } = trialOf(Number(k));
+    ways.push({ a, b, gives });
+    if (weaponPower(gives) > weaponOf(c) * BETTER) uses.set(gives, weaponPower(gives));
+  }
+  let more = true;
+  while (more) {
+    more = false;
+    for (const { a, b, gives } of ways) {
+      const power = uses.get(gives) ?? 0;
+      for (const t of [a, b]) {
+        if (t < 0 || power <= (uses.get(t) ?? 0)) continue;
+        uses.set(t, power);
+        more = true;
+      }
+    }
+  }
+  return uses;
+}
+
+type Idea = [ActId, number, number];
+
+/** What this person has not tried yet with `a`, alone or together with `b`. */
+function untried(world: World, m: Mind, hearth: Hearth | null, a: number, b = -1): Idea[] {
+  const isNew = (act: ActId, heat = 0) => m.lore[loreKey(world, act, a, b, heat)] === undefined;
+  const ideas: Idea[] = [];
+  if (b < 0) {
+    if (formOf(a) !== Form.Raw && formOf(a) !== Form.Cooked) return ideas;
+    if (isNew(Act.Eat)) ideas.push([Act.Eat, a, b]);
+    if (hearth && isNew(Act.Heat, heatOf(hearth))) ideas.push([Act.Heat, a, b]);
+  } else if (Math.min(hardness(a), hardness(b)) >= 0.1 && formOf(a) !== Form.Hafted && formOf(b) !== Form.Hafted) {
+    // One feels at once that soft things neither strike nor hold.
+    if (isNew(Act.Hit)) ideas.push([Act.Hit, a, b]);
+    if (isNew(Act.Join)) ideas.push([Act.Join, a, b]);
+  }
+  return ideas;
 }
 
 function nearestHearth(world: World, c: Creature, reach: number): Hearth | null {
@@ -122,15 +176,14 @@ function stepTowards(world: World, c: Creature, goal: number, depth = 0): Job | 
     if (act === Act.Eat) continue;
     let missing = m.bag.includes(a) ? -1 : a;
     if (missing < 0 && b >= 0 && (a === b ? m.bag.indexOf(a) === m.bag.lastIndexOf(a) : !m.bag.includes(b))) missing = b;
-    if (missing >= 0) {
-      const step = missing === goal ? null : stepTowards(world, c, missing, depth + 1);
-      if (step) return step;
-      continue;
+    let step: Job | null;
+    if (missing >= 0) step = missing === goal ? null : stepTowards(world, c, missing, depth + 1);
+    else if (act !== Act.Heat) step = workHere(world, c, act, a, b, false);
+    else {
+      const hearth = nearestHearth(world, c, c.vision * 2);
+      if (hearth && heatOf(hearth) >= heat) step = workHere(world, c, act, a, b, false, hearth);
+      else step = hearth ? feedFire(world, c, hearth, heat) : stepTowards(world, c, Result.Fire, depth + 1);
     }
-    if (act !== Act.Heat) return workHere(world, c, act, a, b, false);
-    const hearth = nearestHearth(world, c, c.vision * 2);
-    if (hearth && heatOf(hearth) >= heat) return workHere(world, c, act, a, b, false, hearth);
-    const step = hearth ? feedFire(world, c, hearth, heat) : stepTowards(world, c, Result.Fire, depth + 1);
     if (step) return step;
   }
   return null;
@@ -183,7 +236,7 @@ function betterWeapon(world: World, c: Creature): Job | null {
   const known: number[] = [];
   for (const k in m.lore) {
     const t = expects(world, m, Number(k))!;
-    if (t >= 0 && weaponPower(t) > own * 1.1 && !known.includes(t)) known.push(t);
+    if (t >= 0 && weaponPower(t) > own * BETTER && !known.includes(t)) known.push(t);
   }
   known.sort((x, y) => weaponPower(y) - weaponPower(x) || x - y);
   for (const t of known) {
@@ -193,45 +246,35 @@ function betterWeapon(world: World, c: Creature): Job | null {
   return null;
 }
 
-/** Curiosity: does something with the things at hand that has not been tried yet, or fetches a new thing. */
+/** Curiosity: does something with the things at hand that has not been tried yet, or fetches a thing that promises something new. */
 function tinker(world: World, c: Creature, seen: Map<number, number>): Job | null {
   const m = c.mind!;
   const { rng } = world;
   const hearth = hearthInSight(world, c);
-  const ideas: [ActId, number, number][] = [];
-  const isNew = (act: ActId, a: number, b: number, heat = 0) => m.lore[loreKey(world, act, a, b, heat)] === undefined;
-  for (let i = 0; i < m.bag.length; i++) {
-    const a = m.bag[i]!;
-    if (formOf(a) === Form.Raw || formOf(a) === Form.Cooked) {
-      if (isNew(Act.Eat, a, -1)) ideas.push([Act.Eat, a, -1]);
-      if (hearth && isNew(Act.Heat, a, -1, heatOf(hearth))) ideas.push([Act.Heat, a, -1]);
-    }
-    for (let j = i + 1; j < m.bag.length; j++) {
-      const b = m.bag[j]!;
-      // One feels at once that soft things neither strike nor hold.
-      if (hardness(a) < 0.1 || hardness(b) < 0.1 || formOf(a) === Form.Hafted || formOf(b) === Form.Hafted) continue;
-      if (isNew(Act.Hit, a, b)) ideas.push([Act.Hit, a, b]);
-      if (isNew(Act.Join, a, b)) ideas.push([Act.Join, a, b]);
-    }
-  }
+  const ideas = m.bag.flatMap((a, i) => [
+    ...untried(world, m, hearth, a), ...m.bag.slice(i + 1).flatMap((b) => untried(world, m, hearth, a, b)),
+  ]);
   if (ideas.length) {
     const [act, a, b] = ideas[rng.int(ideas.length)]!;
     return workHere(world, c, act, a, b, true, act === Act.Heat ? hearth : null);
   }
-  const fresh = [...seen.keys()].filter((k) => k === Mat.Wood ? m.bag.filter((t) => t === WOOD).length < 2 : !m.bag.includes(thing(k)));
+  const fresh = [...seen.keys()].filter((k) => {
+    const t = thing(k);
+    return untried(world, m, hearth, t).length || m.bag.some((b) => untried(world, m, hearth, t, b).length);
+  });
   if (fresh.length === 0) return null;
   const material = fresh[rng.int(fresh.length)]!;
   return takeFrom(world, material, seen.get(material)!, true);
 }
 
-/** Restlessness of a person who has something to do, added to the pull of exploring. */
-export function workUrge(world: World, c: Creature): number {
-  const m = c.mind!;
-  if (m.job && !m.job.trial && !m.job.food) return P.workPull;
-  return !m.warm && (world.climate.night || world.climate.temperature < 0) && world.tribes.get(c.tribe)!.fire ? P.workPull * 0.5 : 0;
+/** Whether nothing presses, so that there is time for the things planned. */
+export function isSpare(c: Creature, action: ActionId): boolean {
+  if (action === Action.Herd) return true;
+  if (action === Action.Rest) return c.health > P.fitForWork;
+  return action === Action.Graze && c.energy > maxEnergy(c) * P.peckish;
 }
 
-/** Chooses work while exploring. False: nothing to do, go and see the island. */
+/** Plans what this person needs or is curious about. False: nothing to do, go and see the island. */
 export function findWork(world: World, c: Creature): boolean {
   const m = c.mind!;
   if (m.job && !m.job.food) return true;
@@ -285,7 +328,7 @@ export function cutPiece(world: World, c: Creature, carcass: { meat: number }): 
   const piece = m.bag.includes(thing(Mat.Meat)) ? thing(Mat.Bone) : thing(Mat.Meat);
   if (m.bag.includes(piece)) return;
   carcass.meat -= P.meatPiece;
-  keep(m, piece);
+  keep(world, c, piece);
   learn(world, c, loreKey(world, Act.Eat, thing(Mat.Meat), -1, 0), 'found');
 }
 
@@ -317,7 +360,7 @@ export function doWork(world: World, c: Creature): void {
   const job = m.job!;
   if (job.take) {
     m.job = null;
-    take(world, m, materialOf(job.a), job.take.tile);
+    take(world, c, materialOf(job.a), job.take.tile, job.food);
     // Picked out of hunger: taste it at once.
     if (job.food && job.trial) m.job = { ...workHere(world, c, Act.Eat, job.a, -1, true), food: true };
     return;
@@ -327,14 +370,17 @@ export function doWork(world: World, c: Creature): void {
   tryOut(world, c, job);
 }
 
-function take(world: World, m: Mind, material: number, tile: number): void {
+function take(world: World, c: Creature, material: number, tile: number, food: boolean): void {
+  const m = c.mind!;
   if (!hasThing(world, material, tile)) {
     delete m.places[material];
     return;
   }
   if (material === Mat.Wood) world.plants.trees[tile]! -= 0.03;
   else world.finds.pick(tile, world.tick);
-  keep(m, thing(material));
+  // What is about to be eaten stays in the hand.
+  if (food) m.bag.push(thing(material));
+  else keep(world, c, thing(material));
 }
 
 function tryOut(world: World, c: Creature, { act, a, b, trial }: Job): void {
@@ -360,7 +406,7 @@ function tryOut(world: World, c: Creature, { act, a, b, trial }: Job): void {
 
   for (const t of usedUp({ act, a, b, heat }, result)) drop(m, t);
   if (result >= 0) {
-    keep(m, result);
+    keep(world, c, result);
   } else if (result === Result.Fire) {
     world.lightHearth(c.x, c.y);
   } else if (result === Result.Fuel) {

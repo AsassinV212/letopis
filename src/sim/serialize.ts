@@ -96,7 +96,7 @@ export function loadWorld(save: Save): World {
   Object.assign(w.deaths, save.deaths);
   w.species.nextId = save.nextSpeciesId;
   for (const s of save.species) w.species.all.set(s.id, { ...s, centre: [...s.centre] });
-  for (const t of save.tribes ?? []) w.tribes.set(t.id, { ...t, lore: { ...t.lore }, fire: t.fire ?? false });
+  for (const t of save.tribes ?? []) w.tribes.set(t.id, { ...t, lore: { ...t.lore } });
   w.chronicle = (save.chronicle ?? []).map((e) => ({ ...e }));
   w.hearths = (save.hearths ?? []).map((h) => ({ ...h }));
   for (const [tile, until] of save.picked ?? []) w.finds.bare.set(tile, until);

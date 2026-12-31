@@ -4,7 +4,7 @@ import { growth, maxEnergy, type Creature } from './creature.ts';
 import { TRAIT_COUNT, Trait, geneticDistance } from './genome.ts';
 import { Biome } from './terrain.ts';
 import { teach } from './mind.ts';
-import { cutPiece, doWork, findWork, forage, giveUp, hearthInSight, isGone, weaponOf, wearWeapon, workUrge } from './work.ts';
+import { cutPiece, doWork, findWork, forage, giveUp, hearthInSight, isGone, isSpare, weaponOf, wearWeapon } from './work.ts';
 import type { Carcass, World } from './world.ts';
 
 const C = CONFIG.creatures;
@@ -219,12 +219,15 @@ export function think(world: World, c: Creature): void {
   scores[Action.Explore]! += c.genome[Trait.Curiosity]! - 0.5;
   scores[Action.Herd]! += c.genome[Trait.Social]! - 0.5;
   if (c.mind) {
-    scores[Action.Explore]! += workUrge(world, c);
+    if (!c.mind.job && (world.tick + c.id) % P.planTicks === 0) findWork(world, c);
     if (friend) teach(world, c, friend);
   }
 
   let action: ActionId = Action.Graze;
   for (let a = 1; a < ACTION_COUNT; a++) if (scores[a]! > scores[action]!) action = a as ActionId;
+
+  // The brain says what is urgent, planned work fills the spare time.
+  if (c.mind?.job && !c.mind.job.food && isSpare(c, action)) action = Action.Explore;
 
   const keepWalking = c.action === action && c.hasTarget;
   c.action = action;
