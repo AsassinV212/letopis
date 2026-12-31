@@ -73,7 +73,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 #eyes {
   position: absolute; z-index: 1; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 12px;
-  max-width: calc(100% - 28px); padding: 5px 5px 5px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 28px); padding: 5px 5px 5px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); transform: translateX(-50%);
 }
 #eyes[hidden] { display: none; }
 #eyes button { white-space: nowrap; }

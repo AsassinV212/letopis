@@ -128,3 +128,13 @@ test('living tribes hold land, know different parts of the island and nothing th
   for (let i = 0; i < YEAR; i++) loaded.step();
   expect(loaded.creatures.some((c) => c.tribe)).toBe(true);
 }, 60_000);
+
+test('a full chronicle drops the small news of single tribes before the great events', () => {
+  const { w } = still([5]);
+  const { maxEntries } = CONFIG.history;
+  w.note({ tick: 1, kind: 'found', tribe: 1, trial: 5, person: 0, wide: true });
+  for (let i = 0; i < maxEntries * 2; i++) w.note({ tick: 2 + i, kind: 'heard', tribe: 1, trial: 5, person: 0, wide: false });
+  expect(w.chronicle).toHaveLength(maxEntries);
+  expect(w.chronicle[0]).toMatchObject({ tick: 1, wide: true });
+  expect(w.chronicle.at(-1)!.tick).toBe(maxEntries * 2 + 1);
+});

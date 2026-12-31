@@ -9,9 +9,10 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - Behaviour emerges from genes, memory and world rules. Never script outcomes ("in year 300 discover iron").
 - The player observes but can intervene at any moment.
 - The map shows only what creatures have learned. The unexplored stays blank parchment.
+- The chronicler remembers everything any tribe has charted. A tribe forgets land nobody has seen for years.
 - People are a separate kind, never evolved from animals. Only people lift the fog, and animals are drawn
   only on charted land.
-- One island shared by everyone. Tribes (stage 3) differ in *knowledge* of it, not in worlds.
+- One island shared by everyone. Tribes differ in *knowledge* of it, not in worlds.
 - Tribes live in peace for now. Enmity and wars come last, after all of the development works (user's decision).
 - Do not write code for later stages ahead of time.
 
@@ -33,7 +34,7 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - `src/sim`: simulation, runs without a browser
   - `world.ts` owns the state and the step order; `behaviour.ts` is senses -> brain -> action
   - `brain.ts` + `genome.ts`: a genome is 8 visible traits followed by brain weights
-  - People are `Creature`s with `tribe > 0` and `species === 0`; `tribes.ts` has tribe sizes and names.
+  - People are `Creature`s with `tribe > 0` and `species === 0`; `tribes.ts` makes and ends tribes.
     Statistics of genes and the acceptance criteria cover animals only
   - `things.ts`: a thing is one number, material and form. What comes of a trial follows from the properties
     in `CONFIG.materials`; there is no list of recipes and none may be added. Which plants are poisonous
@@ -45,10 +46,14 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
     Plans may use nothing but the person's own `lore`. They come from need and curiosity, not from the brain's
     wish to explore, and fill the spare time (rest, herd). Tied to one brain output, a craft dies out within
     a hundred years although everybody remembers it: brains drift
-  - `knowledge.ts`: who knows which tiles. One common knower now, one per tribe in stage 3
+  - `knowledge.ts`: a map of the island: one of the chronicler, one of each tribe with how fresh every tile is
+  - `territory.ts`: land belongs to those who spend the most time there; it is counted, never assigned
+  - `society.ts`: bands, and what follows when they live apart or among strangers for years (a new tribe, a union).
+    Runs four times a year. Nobody decides to split, so do not add leaders or orders for it
   - `serialize.ts`: full state; a loaded world must continue identically (tested).
     A new field in `CreatureState` is saved automatically, new world state must be added by hand
-- `src/render`: map layers, creatures, camera. `mapLayer.ts` caches chunks and repaints only changed ones
+- `src/render`: map layers, creatures, camera. `mapLayer.ts` caches chunks and repaints only changed ones,
+  `borders.ts` draws territories. Everything on screen goes through the eyes of `Renderer.viewedTribe`
 - `src/ui`: panels, charts, god mode. `words.ts` puts things, facts and jobs into Russian
 - `src/app`: game loop, input, storage
 - `scripts/headless.ts`: ten-seed acceptance run

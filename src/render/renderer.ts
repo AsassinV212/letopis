@@ -250,17 +250,18 @@ export class Renderer {
     if (!tribe) return;
     const { ctx, camera } = this;
     const n = this.world.terrain.size;
+    const r = Math.min(11, Math.max(6.5, camera.scale * 2));
     for (const [material, tile] of Object.entries(tribe.places)) {
       const x = camera.toScreenX((tile % n) + 0.5);
       const y = camera.toScreenY(Math.floor(tile / n) + 0.5);
       ctx.beginPath();
-      ctx.arc(x, y, 11, 0, Math.PI * 2);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(234,217,181,0.85)';
       ctx.fill();
       ctx.strokeStyle = cloak(tribe.dye);
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      drawThing(ctx, thing(Number(material)), x, y, 7);
+      drawThing(ctx, thing(Number(material)), x, y, r * 0.65);
     }
   }
 

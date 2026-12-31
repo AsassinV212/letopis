@@ -49,7 +49,8 @@ export class Borders {
       ctx.clip(outline);
       ctx.strokeStyle = cloak(tribe.dye);
       ctx.globalAlpha = 0.3;
-      ctx.lineWidth = Math.max(2.2, 9 * pixel);
+      // Close up a wide band would look like a river. Only its inner half is visible.
+      ctx.lineWidth = Math.min(14, Math.max(9, 2.2 * camera.scale)) * pixel;
       ctx.stroke(outline);
       ctx.restore();
       ctx.strokeStyle = cloak(tribe.dye);
