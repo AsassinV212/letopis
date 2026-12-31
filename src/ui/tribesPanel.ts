@@ -163,7 +163,7 @@ export class TribesPanel {
     }
     met.forEach(({ r }, i) => {
       const [, trust, deal] = this.neighbours.children[i]!.firstElementChild!.children as unknown as HTMLElement[];
-      setText(trust!, `доверие ${Math.round(r!.trust)}`);
+      setText(trust!, `доверие ${String(Math.round(r!.trust)).replace('-', '−')}`);
       setText(deal!, relationText(r!));
     });
     const facts = Object.keys(t.lore).map(Number);

@@ -31,6 +31,8 @@ export type Settlers = number[] | number;
 const STARTS = ['Ар', 'Бе', 'Во', 'Га', 'Да', 'Ил', 'Ка', 'Ло', 'Ма', 'На', 'Ор', 'Ра', 'Са', 'Та', 'Ур', 'Эн'];
 const MIDS = ['ва', 'ди', 'ко', 'ле', 'ми', 'но', 'ра', 'ти', 'ша', 'ю'];
 const ENDS = ['ры', 'ны', 'ки', 'ты', 'лы', 'мы'];
+/** Syllables sometimes fall together into words nobody would call themselves. */
+const AWKWARD = ['Калеки', 'Гадины', 'Гадики', 'Урюки'];
 const NAME_ENDS = ['', 'н', 'р', 'с', 'л', 'м', 'я', 'к'];
 
 function word(id: number, seed: number, lists: string[][], salt: number): string {
@@ -42,7 +44,7 @@ export function makeTribe(tribes: Map<number, Tribe>, seed: number, tick: number
   const id = tribes.size + 1;
   const all = [...tribes.values()];
   let name = '';
-  for (let salt = 11; !name || all.some((t) => t.name === name); salt += 30) name = word(id, seed, [STARTS, MIDS, ENDS], salt);
+  for (let salt = 11; !name || AWKWARD.includes(name) || all.some((t) => t.name === name); salt += 30) name = word(id, seed, [STARTS, MIDS, ENDS], salt);
   const worn = new Array<number>(DYES).fill(0);
   for (const t of all) if (!t.ended) worn[t.dye]!++;
   const map = new Knowledge(size, CONFIG.people.mapYears * 4);
