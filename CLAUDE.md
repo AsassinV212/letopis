@@ -9,8 +9,8 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - Behaviour emerges from genes, memory and world rules. Never script outcomes ("in year 300 discover iron").
 - The player observes but can intervene at any moment.
 - The map shows only what creatures have learned. The unexplored stays blank parchment.
-- People (from stage 2) are a separate kind, never evolved from animals. Once they exist, only people lift the fog.
-  In stage 1 there are no people yet, so animals lift it for now.
+- People are a separate kind, never evolved from animals. Only people lift the fog, and animals are drawn
+  only on charted land.
 - One island shared by everyone. Tribes (stage 3) differ in *knowledge* of it, not in worlds.
 - Do not write code for later stages ahead of time.
 
@@ -32,6 +32,8 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - `src/sim`: simulation, runs without a browser
   - `world.ts` owns the state and the step order; `behaviour.ts` is senses -> brain -> action
   - `brain.ts` + `genome.ts`: a genome is 8 visible traits followed by brain weights
+  - People are `Creature`s with `tribe > 0` and `species === 0`; `tribes.ts` has tribe sizes and names.
+    Statistics of genes and the acceptance criteria cover animals only
   - `knowledge.ts`: who knows which tiles. One common knower now, one per tribe in stage 3
   - `serialize.ts`: full state; a loaded world must continue identically (tested).
     A new field in `CreatureState` is saved automatically, new world state must be added by hand

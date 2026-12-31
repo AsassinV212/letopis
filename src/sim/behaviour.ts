@@ -6,6 +6,7 @@ import { Biome } from './terrain.ts';
 import type { Carcass, World } from './world.ts';
 
 const C = CONFIG.creatures;
+const P = CONFIG.people;
 const senses = new Float64Array(SENSE_COUNT);
 const scores = new Float64Array(ACTION_COUNT);
 
@@ -14,15 +15,25 @@ function fitToMate(c: Creature): boolean {
 }
 
 export function canMate(c: Creature): boolean {
-  return fitToMate(c) && c.rivals <= C.rivals;
+  return fitToMate(c) && c.rivals <= (c.tribe ? P.crowd : C.rivals);
 }
 
+/** People of any tribes may have children together, animals only when closely related. */
+function compatible(a: Creature, b: Creature): boolean {
+  if (a.tribe || b.tribe) return a.tribe > 0 && b.tribe > 0;
+  return geneticDistance(a.genome, b.genome) < CONFIG.genetics.matingDistance;
+}
+
+/** People crowd people, meat eaters crowd meat eaters. */
 function countRivals(world: World, c: Creature): number {
+  const reach = c.tribe ? P.territory : C.territory;
   let rivals = 0;
-  world.grid.near(c.x, c.y, C.territory, (o) => {
+  world.grid.near(c.x, c.y, reach, (o) => {
+    if (o === c || !o.alive) return;
+    if (c.tribe ? !o.tribe : o.tribe || o.genome[Trait.Diet]! <= C.dangerousDiet) return;
     const dx = o.x - c.x;
     const dy = o.y - c.y;
-    if (o !== c && o.alive && o.genome[Trait.Diet]! > C.dangerousDiet && dx * dx + dy * dy < C.territory * C.territory) rivals++;
+    if (dx * dx + dy * dy < reach * reach) rivals++;
   });
   return rivals;
 }
@@ -39,12 +50,14 @@ export function think(world: World, c: Creature): void {
   let threatD = Infinity;
   let prey: Creature | null = null;
   let preyD = Infinity;
+  /** How far the prey seems; what seems out of sight is left alone. */
+  let preyLooks = c.vision;
   let mate: Creature | null = null;
   let mateD = Infinity;
   let kin = 0;
   let kinX = 0;
   let kinY = 0;
-  if (c.genome[Trait.Diet]! > C.dangerousDiet && fitToMate(c)) c.rivals = countRivals(world, c);
+  if ((c.tribe || c.genome[Trait.Diet]! > C.dangerousDiet) && fitToMate(c)) c.rivals = countRivals(world, c);
   const ready = canMate(c);
 
   const { x: myX, y: myY, vision, species } = c;
@@ -60,21 +73,26 @@ export function think(world: World, c: Creature): void {
     const cover = plants.trees[Math.floor(o.y) * n + Math.floor(o.x)]! > 0.4 ? C.forestCover : 1;
     if (d > vision * cover) return;
     if (o.species === species) {
-      kin++;
-      kinX += o.x;
-      kinY += o.y;
+      // Neighbours from another tribe are neither kin nor prey.
+      if (o.tribe === c.tribe) {
+        kin++;
+        kinX += o.x;
+        kinY += o.y;
+      }
     } else {
       const other = o.size * growth(o);
       if (o.genome[Trait.Diet]! > C.dangerousDiet && body < other * C.preySizeLimit && d < threatD) {
         threat = o;
         threatD = d;
       }
-      if (other < body * C.preySizeLimit && d < preyD && clearPath(world, c, o.x, o.y)) {
+      const looks = o.tribe ? d * (1 + P.deterrence * o.kin) : d;
+      if (other < body * C.preySizeLimit && looks < preyLooks && clearPath(world, c, o.x, o.y)) {
         prey = o;
         preyD = d;
+        preyLooks = looks;
       }
     }
-    if (ready && d < mateD && canMate(o) && geneticDistance(c.genome, o.genome) < CONFIG.genetics.matingDistance) {
+    if (ready && d < mateD && canMate(o) && compatible(c, o)) {
       mate = o;
       mateD = d;
     }
@@ -87,7 +105,7 @@ export function think(world: World, c: Creature): void {
       const dx = o.x - c.x;
       const dy = o.y - c.y;
       const d = Math.sqrt(dx * dx + dy * dy);
-      if (d < callRange && d < mateD && geneticDistance(c.genome, o.genome) < CONFIG.genetics.matingDistance) {
+      if (d < callRange && d < mateD && compatible(c, o)) {
         mate = o;
         mateD = d;
       }
@@ -266,7 +284,7 @@ function aim(c: Creature, x: number, y: number): void {
   c.hasTarget = true;
 }
 
-/** Picks a far point on land; the unknown attracts the curious. */
+/** Picks a far point on land; the blank parts of the map attract curious people. */
 function wander(world: World, c: Creature, reach: number): void {
   const { rng, terrain, knowledge } = world;
   let best = -Infinity;
@@ -274,7 +292,7 @@ function wander(world: World, c: Creature, reach: number): void {
     const x = c.x + rng.range(-reach, reach) + c.hx * reach * 0.5;
     const y = c.y + rng.range(-reach, reach) + c.hy * reach * 0.5;
     if (!terrain.isLand(x, y)) continue;
-    const unknown = knowledge.known[Math.floor(y) * terrain.size + Math.floor(x)] ? 0 : 1;
+    const unknown = !c.tribe || knowledge.known[Math.floor(y) * terrain.size + Math.floor(x)] ? 0 : 1;
     const score = unknown * c.genome[Trait.Curiosity]! * 2 + rng.next();
     if (score > best) {
       best = score;
@@ -302,10 +320,11 @@ export function act(world: World, c: Creature): void {
       const skill = Math.max(0.01, c.herbSkill);
       const grass = Math.max(0, plants.herbs[i]! - C.herbRoots);
       const pace = grass / (grass + C.herbHalfSpeed);
-      const bite = Math.min(grass, C.biteHerb * body * Math.sqrt(body) * pace, room / (C.herbEnergy * skill));
+      const share = c.tribe ? P.picking : 1;
+      const bite = Math.min(grass, C.biteHerb * body * Math.sqrt(body) * pace * share, (room * share) / (C.herbEnergy * skill));
       if (bite > 0) {
         plants.herbs[i] = Math.max(0, plants.herbs[i]! - bite);
-        c.energy += bite * C.herbEnergy * c.herbSkill;
+        c.energy += (bite * C.herbEnergy * c.herbSkill) / share;
       } else {
         c.hasTarget = false;
       }
@@ -370,7 +389,8 @@ function attack(world: World, c: Creature, body: number): void {
     return;
   }
   const force = C.attack * body * (0.3 + 0.7 * c.genome[Trait.Diet]!);
-  prey.health -= force / (preyBody * preyBody) / (1 + C.herdProtection * prey.kin);
+  const help = 1 + (prey.tribe ? P.defence : C.herdProtection) * prey.kin;
+  prey.health -= force / (preyBody * preyBody) / help;
   c.health -= (C.attack * 0.25 * preyBody) / (body * body);
   if (prey.health <= 0) {
     world.kill(prey, 'hunted');

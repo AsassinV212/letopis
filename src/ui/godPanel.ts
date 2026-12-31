@@ -2,14 +2,15 @@ import type { Command } from '../sim/commands.ts';
 import type { World } from '../sim/world.ts';
 import { button, el, setText } from './dom.ts';
 
-export type Tool = 'food' | 'grazer' | 'hunter' | 'random' | 'remove' | 'fire';
+export type Tool = 'food' | 'grazer' | 'hunter' | 'random' | 'people' | 'remove' | 'fire';
 
 const TOOLS: [Tool, string][] = [
   ['food', 'Добавить еду'],
   ['grazer', 'Поселить травоядных'],
   ['hunter', 'Поселить хищников'],
   ['random', 'Поселить кого-нибудь'],
-  ['remove', 'Убрать существ'],
+  ['people', 'Поселить племя'],
+  ['remove', 'Убрать живых'],
   ['fire', 'Разжечь пожар'],
 ];
 
@@ -92,7 +93,8 @@ export class GodPanel {
       case 'grazer':
       case 'hunter':
       case 'random':
-        return this.send({ type: 'spawn', x, y, count: 12, kind: this.tool });
+      case 'people':
+        return this.send({ type: 'spawn', x, y, count: this.tool === 'people' ? 8 : 12, kind: this.tool });
     }
   }
 

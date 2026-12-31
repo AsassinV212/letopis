@@ -33,10 +33,11 @@ export function pelt(hue: number, tone: number, lightness = 0): string {
   return `rgb(${mix(0)} ${mix(1)} ${mix(2)})`;
 }
 
+/** Length of an animal, height of a person, in pixels. */
 export function bodyLength(c: Creature, scale: number): number {
-  const real = c.size * growth(c) * 0.72 * scale;
+  const real = c.size * growth(c) * (c.tribe ? 0.95 : 0.72) * scale;
   // Seen from afar a creature is a sign on the map, not a speck to scale. On a small screen the signs shrink too.
-  const sign = (3.5 + 2.2 * c.size * growth(c)) * Math.min(1, 0.35 + scale * 0.11);
+  const sign = (3.5 + (c.tribe ? 4.5 : 2.2) * c.size * growth(c)) * Math.min(1, 0.35 + scale * 0.11);
   return Math.max(sign, real);
 }
 

@@ -1,4 +1,4 @@
-export type SpawnKind = 'grazer' | 'hunter' | 'random';
+export type SpawnKind = 'grazer' | 'hunter' | 'random' | 'people';
 
 /** Everything a player can do to the world. Plain data, so it can be logged and saved. */
 export type Command =

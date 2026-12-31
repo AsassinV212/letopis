@@ -28,6 +28,8 @@ interface Report {
   births: number;
   generation: number;
   known: number;
+  /** Living and founding tribes. */
+  tribes: [number, number];
   seconds: number;
 }
 
@@ -37,10 +39,11 @@ function run(seed: number, years: number): Report {
   const end = years * CONFIG.time.ticksPerYear;
   while (world.tick < end && world.creatures.length > 0) world.step();
   let generation = 0;
-  for (const c of world.creatures) generation = Math.max(generation, c.generation);
+  for (const c of world.creatures) if (!c.tribe) generation = Math.max(generation, c.generation);
   return {
     seed, years: world.year, history: world.history, deaths: world.deaths, births: world.births, generation,
     known: world.knowledge.count / world.terrain.size ** 2, seconds: (performance.now() - started) / 1000,
+    tribes: [[...world.tribes.values()].filter((t) => t.count > 0).length, world.tribes.size],
   };
 }
 
@@ -52,7 +55,8 @@ function judge(r: Report, years: number) {
   // Hue is a circle, so the shift of its plain mean is meaningless and is left out.
   const shifts = TRAITS.map((name, i) => ({ name, sd: (last.means[i]! - first.means[i]!) / first.spreads[i]! })).filter((s) => s.name !== 'hue');
   const changed = shifts.filter((s) => Math.abs(s.sd) >= CRITERIA.minShift);
-  const alive = r.years >= years && last.count > 0;
+  // People are not what is judged here: the animal world has to hold on its own.
+  const alive = r.years >= years && last.count > (last.people ?? 0);
   return {
     alive, atCap, shifts, changed, last, min: Math.min(...counts), max: Math.max(...counts),
     mean: counts.reduce((a, b) => a + b, 0) / counts.length,
@@ -98,13 +102,16 @@ if (!isMainThread) {
       `seed ${r.seed}: ${j.pass ? 'PASS' : 'FAIL'} | years ${r.years.toFixed(0)} | pop end ${l.count}, min ${j.min}, mean ${j.mean.toFixed(0)}, max ${j.max} | at cap ${(j.atCap * 100).toFixed(1)}%` +
         ` | graze/omni/hunt ${l.grazers}/${l.omnivores}/${l.hunters} | species ${l.species} | gen ${r.generation} | known ${(r.known * 100).toFixed(0)}% | ${r.seconds.toFixed(0)}s`,
     );
+    const people = r.history.map((s) => s.people ?? 0);
+    console.log(`   people end ${people.at(-1)}, min ${Math.min(...people)}, max ${Math.max(...people)} | tribes ${r.tribes[0]} of ${r.tribes[1]}`);
     console.log(`   shift in initial sd: ${j.shifts.map((s) => `${s.name} ${s.sd >= 0 ? '+' : ''}${s.sd.toFixed(1)}`).join(', ')}`);
     console.log(`   births ${r.births}, deaths ${Object.entries(r.deaths).map(([k, v]) => `${k} ${v}`).join(', ')}`);
     if (process.argv.includes('--trace')) {
       const step = Math.max(1, Math.floor(r.history.length / 25));
-      console.log(`   pop: ${r.history.filter((_, i) => i % step === 0).map((s) => `${s.count}(${s.hunters})`).join(' ')}`);
+      console.log(`   pop: ${r.history.filter((_, i) => i % step === 0).map((s) => `${s.count}(${s.hunters}h ${s.people ?? 0}p)`).join(' ')}`);
     }
   }
+  console.log(`\nPeople alive in ${reports.filter((r) => (r.history.at(-1)!.people ?? 0) > 0).length}, hunters in ${reports.filter((r) => r.history.at(-1)!.hunters > 0).length} of ${total} worlds`);
   const ok = passed >= Math.ceil(total * CRITERIA.worldsNeeded);
   console.log(`\n${passed} of ${total} worlds pass, cap ${CONFIG.creatures.maxCount}: ${ok ? 'ACCEPTED' : 'NOT ACCEPTED'}`);
   process.exitCode = ok ? 0 : 1;

@@ -6,6 +6,7 @@ import { Camera } from './camera.ts';
 import { bodyLength, drawFigure, drawSketch, type Pose } from './creatures.ts';
 import { MapLayer } from './mapLayer.ts';
 import { INK } from './palette.ts';
+import { drawPersonFigure, drawPersonSketch } from './people.ts';
 import { Parchment } from './parchment.ts';
 
 const SKETCH_FROM = 20;
@@ -62,6 +63,7 @@ export class Renderer {
     let best: Creature | null = null;
     let bestDistance = Infinity;
     for (const c of this.world.creatures) {
+      if (!this.isSeen(c)) continue;
       const p = this.poses.get(c.id) ?? c;
       const d = Math.hypot(this.camera.toScreenX(p.x) - sx, this.camera.toScreenY(p.y) - sy);
       if (d < Math.max(14, bodyLength(c, this.camera.scale) * 0.8) && d < bestDistance) {
@@ -70,6 +72,12 @@ export class Renderer {
       }
     }
     return best;
+  }
+
+  /** Only what stands on charted land is on the map. */
+  isSeen(o: { x: number; y: number }): boolean {
+    const { knowledge, terrain } = this.world;
+    return knowledge.known[Math.floor(o.y) * terrain.size + Math.floor(o.x)] === 1;
   }
 
   /** `dt` in real seconds, `speed` is the time multiplier (0 when paused). */
@@ -113,7 +121,7 @@ export class Renderer {
       if (walking && Math.abs(c.hx) > 0.15) p.face += (Math.sign(c.hx) - p.face) * turn;
       const sx = camera.toScreenX(p.x);
       const sy = camera.toScreenY(p.y);
-      if (sx > -margin && sy > -margin && sx < camera.width + margin && sy < camera.height + margin) visible.push({ c, pose: p });
+      if (this.isSeen(c) && sx > -margin && sy > -margin && sx < camera.width + margin && sy < camera.height + margin) visible.push({ c, pose: p });
     }
     if (this.frame % 120 === 0) {
       for (const [id, p] of this.poses) if (p.seen !== this.frame) this.poses.delete(id);
@@ -128,11 +136,12 @@ export class Renderer {
       const length = bodyLength(c, camera.scale);
       if (c.id === this.selectedId) this.drawRing(x, y, length);
       if (length >= SKETCH_FROM) {
-        drawSketch(ctx, c, pose, x, y, length);
+        (c.tribe ? drawPersonSketch : drawSketch)(ctx, c, pose, x, y, length);
       } else {
         ctx.strokeStyle = INK;
         ctx.lineWidth = length < 4 ? 0.5 : length < 8 ? 0.8 : 1.1;
-        drawFigure(ctx, c, pose, x, y, length);
+        if (c.tribe) drawPersonFigure(ctx, c, x, y, length);
+        else drawFigure(ctx, c, pose, x, y, length);
       }
     }
   }
@@ -155,6 +164,7 @@ export class Renderer {
     if (camera.scale < 9) return;
     ctx.beginPath();
     for (const k of this.world.carcasses) {
+      if (!this.isSeen(k)) continue;
       const x = camera.toScreenX(k.x);
       const y = camera.toScreenY(k.y);
       if (x < 0 || y < 0 || x > camera.width || y > camera.height) continue;

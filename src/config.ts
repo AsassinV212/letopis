@@ -130,6 +130,36 @@ export const CONFIG = {
     birthPauseYears: 0.45,
   },
 
+  /** People are a kind of their own. What is not listed here works as in animals. */
+  people: {
+    founders: 24,
+    maxFounders: 60,
+    minTribe: 3,
+    maxTribes: 6,
+    /** Trait ranges of the first people: size, speed, vision, diet, curiosity, social, hue, tone. */
+    traits: [[0.4, 0.6], [0.4, 0.6], [0.5, 0.7], [0.45, 0.55], [0.6, 0.85], [0.6, 0.85], [0, 1], [0.2, 0.8]] as [number, number][],
+    size: [1, 1.5],
+    speed: [0.035, 0.065],
+    vision: [6, 12],
+    maturityYears: [3, 4],
+    lifespanYears: [24, 36],
+    /** They eat everything, but neither as well as a specialist. */
+    herbSkill: 0.65,
+    meatSkill: 0.65,
+    /** They pick berries and roots instead of mowing the grass: this share of the plants for the same energy. */
+    picking: 0.4,
+    birthPauseYears: 1.1,
+    /** People do not have children while more than `crowd` others live within `territory` tiles. */
+    territory: 26,
+    crowd: 14,
+    /** Every tribesman in sight reduces the damage taken. */
+    defence: 0.4,
+    /** Hunters rather pick a loner: each tribesman makes the target look this much further away. */
+    deterrence: 0.8,
+    /** Share of the sight range that ends up on the map. */
+    mapping: 0.4,
+  },
+
   genetics: {
     traitMutationChance: 0.35,
     traitMutationSize: 0.035,

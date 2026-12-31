@@ -1,9 +1,11 @@
 import { CONFIG } from '../config.ts';
 import { drawSketch, type Pose } from '../render/creatures.ts';
 import { PAPER } from '../render/palette.ts';
+import { drawPersonSketch } from '../render/people.ts';
 import { Action } from '../sim/brain.ts';
 import { maxEnergy, type Creature } from '../sim/creature.ts';
 import { Trait } from '../sim/genome.ts';
+import { personName } from '../sim/tribes.ts';
 import type { World } from '../sim/world.ts';
 import { button, el, meter, setText } from './dom.ts';
 import { TRAIT_NAMES, dietWord } from './worldPanel.ts';
@@ -22,7 +24,7 @@ const DOING: Record<number, string> = {
 export class CreaturePanel {
   readonly root: HTMLElement;
   readonly follow: HTMLButtonElement;
-  private readonly empty = el('p', { className: 'muted' }, 'Нажмите на существо на карте, чтобы увидеть его карточку.');
+  private readonly empty = el('p', { className: 'muted' }, 'Нажмите на человека или животное на карте, чтобы увидеть его карточку.');
   private readonly body: HTMLElement;
   private readonly title = el('h2');
   private readonly status = el('p', { className: 'muted' });
@@ -69,11 +71,17 @@ export class CreaturePanel {
   update(world: World): void {
     const c = this.shown;
     if (!c) return;
-    setText(this.title, `${world.species.all.get(c.species)?.name ?? 'Исчезнувший вид'} № ${c.id}`);
-    setText(this.status, `${dietWord(c.genome[Trait.Diet]!)}, ${c.alive ? DOING[c.action]! : 'умерло'}`);
+    const tribe = world.tribes.get(c.tribe);
+    if (tribe) {
+      setText(this.title, `${personName(c.id, world.seed)}, племя ${tribe.name}`);
+      setText(this.status, `Человек, ${c.alive ? DOING[c.action]! : 'жизнь окончена'}`);
+    } else {
+      setText(this.title, `${world.species.all.get(c.species)?.name ?? 'Исчезнувший вид'} № ${c.id}`);
+      setText(this.status, `${dietWord(c.genome[Trait.Diet]!)}, ${c.alive ? DOING[c.action]! : 'умерло'}`);
+    }
     const years = (ticks: number) => (ticks / CONFIG.time.ticksPerYear).toFixed(1).replace('.', ',');
     const set = (name: string, value: string) => setText(this.facts.get(name)!, value);
-    set('Возраст', `${years(c.age)}${c.age < c.maturity ? ', детёныш' : ''}`);
+    set('Возраст', `${years(c.age)}${c.age < c.maturity ? (c.tribe ? ', ребёнок' : ', детёныш') : ''}`);
     set('Поколение', String(c.generation));
     set('Потомков', String(c.children));
     set('Убито на охоте', String(c.kills));
@@ -89,7 +97,7 @@ export class CreaturePanel {
     const key = alive.join();
     if (this.parents.dataset.key === key) return;
     this.parents.dataset.key = key;
-    this.parents.replaceChildren(...alive.map((id) => button(`Родитель № ${id}`, () => this.onSelect(id))));
+    this.parents.replaceChildren(...alive.map((id) => button(c.tribe ? `Родитель: ${personName(id, world.seed)}` : `Родитель № ${id}`, () => this.onSelect(id))));
   }
 
   private paint(c: Creature): void {
@@ -104,6 +112,7 @@ export class CreaturePanel {
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, w, h);
     const pose: Pose = { x: 0, y: 0, face: 1, stride: performance.now() / 160, moving: c.alive && c.hasTarget ? 1 : 0, seen: 0 };
-    drawSketch(ctx, c, pose, w * 0.47, h * 0.5, Math.min(w * 0.42, h * (0.62 + 0.25 * c.genome[Trait.Size]!)));
+    if (c.tribe) drawPersonSketch(ctx, c, pose, w * 0.5, h * 0.5, h * 0.88);
+    else drawSketch(ctx, c, pose, w * 0.47, h * 0.5, Math.min(w * 0.42, h * (0.62 + 0.25 * c.genome[Trait.Size]!)));
   }
 }
