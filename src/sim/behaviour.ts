@@ -4,7 +4,7 @@ import { growth, maxEnergy, type Creature } from './creature.ts';
 import { TRAIT_COUNT, Trait, geneticDistance } from './genome.ts';
 import { Biome } from './terrain.ts';
 import { teach } from './mind.ts';
-import { cutPiece, doWork, findWork, forage, giveUp, hearthInSight, weaponOf, wearWeapon, workUrge } from './work.ts';
+import { cutPiece, doWork, findWork, forage, giveUp, hearthInSight, isGone, weaponOf, wearWeapon, workUrge } from './work.ts';
 import type { Carcass, World } from './world.ts';
 
 const C = CONFIG.creatures;
@@ -327,8 +327,16 @@ export function act(world: World, c: Creature): void {
 
   if (c.mind?.job && c.action === (c.mind.job.food ? Action.Graze : Action.Explore)) {
     const { x, y } = c.mind.job;
-    if (distance(c, x, y) < 0.8) doWork(world, c);
-    else if (!walk(world, c, x, y, 1) || world.tick > c.mind.job.until) giveUp(c.mind);
+    if (distance(c, x, y) < 0.8) {
+      c.hasTarget = false;
+      doWork(world, c);
+      return;
+    }
+    aim(c, x, y);
+    if (isGone(world, c, c.mind.job) || !walk(world, c, x, y, 1) || world.tick > c.mind.job.until) {
+      c.hasTarget = false;
+      giveUp(c.mind);
+    }
     return;
   }
 
@@ -400,7 +408,7 @@ function feedOn(world: World, c: Creature, body: number, carcass: Carcass): void
   const bite = Math.min(carcass.meat, C.biteMeat * body * Math.sqrt(body), room / Math.max(0.01, c.meatSkill));
   carcass.meat -= bite;
   c.energy += bite * c.meatSkill;
-  if (c.mind) cutPiece(c, carcass);
+  if (c.mind) cutPiece(world, c, carcass);
 }
 
 function attack(world: World, c: Creature, body: number): void {

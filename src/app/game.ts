@@ -8,6 +8,7 @@ import { CreaturePanel } from '../ui/creaturePanel.ts';
 import { button, plural, setText } from '../ui/dom.ts';
 import { GodPanel } from '../ui/godPanel.ts';
 import type { Settlers } from '../sim/tribes.ts';
+import { LorePanel } from '../ui/lorePanel.ts';
 import { SavesPanel } from '../ui/savesPanel.ts';
 import { WorldPanel } from '../ui/worldPanel.ts';
 import { attachInput } from './input.ts';
@@ -18,7 +19,7 @@ const SEASONS = ['весна', 'лето', 'осень', 'зима'];
 const STEP_BUDGET_MS = 12;
 const AUTOSAVE_MS = 60_000;
 
-type Tab = 'world' | 'creature' | 'god' | 'saves';
+type Tab = 'world' | 'creature' | 'lore' | 'god' | 'saves';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -39,6 +40,7 @@ export class Game {
   private readonly speedButtons = new Map<number, HTMLButtonElement>();
   private readonly worldPanel = new WorldPanel((id) => this.showOne((c) => c.species === id), (id) => this.showOne((c) => c.tribe === id));
   private readonly creaturePanel = new CreaturePanel((id) => this.select(id, true), () => this.setFollowing(!this.following));
+  private readonly lore = new LorePanel((id) => this.select(id, true));
   private readonly god: GodPanel;
   private readonly saves: SavesPanel;
 
@@ -128,6 +130,7 @@ export class Game {
     if (this.side.classList.contains('closed')) return;
     if (this.tab === 'world') this.worldPanel.update(w);
     if (this.tab === 'creature') this.creaturePanel.update(w);
+    if (this.tab === 'lore') this.lore.update(w);
     if (this.tab === 'god') this.god.update(w);
   }
 
@@ -135,6 +138,7 @@ export class Game {
     const items: [Tab, string, HTMLElement][] = [
       ['world', 'Мир', this.worldPanel.root],
       ['creature', 'Существо', this.creaturePanel.root],
+      ['lore', 'Открытия', this.lore.root],
       ['god', 'Бог', this.god.root],
       ['saves', 'Миры', this.saves.root],
     ];

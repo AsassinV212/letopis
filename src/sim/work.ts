@@ -2,7 +2,7 @@ import { CONFIG } from '../config.ts';
 import { maxEnergy, type Creature } from './creature.ts';
 import { isPlant } from './finds.ts';
 import { Trait } from './genome.ts';
-import { expects, learn, loreKey, witness, type Job, type Mind } from './mind.ts';
+import { doubt, expects, learn, loreKey, witness, type Job, type Mind } from './mind.ts';
 import { Act, Form, Mat, Result, burnHeat, formOf, hardness, materialOf, thing, trialOf, usedUp, weaponPower, type ActId } from './things.ts';
 import type { Hearth, World } from './world.ts';
 
@@ -21,6 +21,10 @@ export function bestWeapon(m: Mind): number {
 export function weaponOf(c: Creature): number {
   const t = c.mind ? bestWeapon(c.mind) : -1;
   return t < 0 ? 0 : weaponPower(t);
+}
+
+function squared(dx: number, dy: number): number {
+  return dx * dx + dy * dy;
 }
 
 function drop(m: Mind, t: number): void {
@@ -42,7 +46,7 @@ function nearestHearth(world: World, c: Creature, reach: number): Hearth | null 
   let best: Hearth | null = null;
   let bestD = reach * reach;
   for (const h of world.hearths) {
-    const d = (h.x - c.x) * (h.x - c.x) + (h.y - c.y) * (h.y - c.y);
+    const d = squared(h.x - c.x, h.y - c.y);
     if (d < bestD) {
       best = h;
       bestD = d;
@@ -66,6 +70,13 @@ function lookAround(world: World, c: Creature): Map<number, number> {
   const seen = new Map<number, number>();
   const nearest = new Map<number, number>();
   const r = c.vision;
+  /** Plants that somebody nearer is already walking to. */
+  const taken = new Set<number>();
+  world.grid.near(c.x, c.y, r, (o) => {
+    const job = o.mind?.job;
+    if (o === c || !job?.take) return;
+    if (squared(job.x - o.x, job.y - o.y) < squared(job.x - c.x, job.y - c.y)) taken.add(job.take.tile);
+  });
   const y1 = Math.min(n - 1, Math.floor(c.y + r));
   const x1 = Math.min(n - 1, Math.floor(c.x + r));
   for (let y = Math.max(0, Math.floor(c.y - r)); y <= y1; y++) {
@@ -73,10 +84,8 @@ function lookAround(world: World, c: Creature): Map<number, number> {
       const i = y * n + x;
       const m = finds.kind[i] ? finds.at(i, tick) : plants.trees[i]! > WOODED ? Mat.Wood : -1;
       if (m < 0) continue;
-      const dx = x + 0.5 - c.x;
-      const dy = y + 0.5 - c.y;
-      const d = dx * dx + dy * dy;
-      if (d < r * r && d < (nearest.get(m) ?? Infinity) && !plants.burning[i]) {
+      const d = squared(x + 0.5 - c.x, y + 0.5 - c.y);
+      if (d < r * r && d < (nearest.get(m) ?? Infinity) && !plants.burning[i] && !(isPlant(m) && taken.has(i))) {
         nearest.set(m, d);
         seen.set(m, i);
       }
@@ -147,9 +156,7 @@ function feedFire(world: World, c: Creature, hearth: Hearth, heat: number): Job 
     if (!m.bag.includes(a)) {
       const tile = m.places[materialOf(a)];
       if (tile === undefined) continue;
-      const dx = (tile % n) + 0.5 - c.x;
-      const dy = Math.floor(tile / n) + 0.5 - c.y;
-      gain -= (2 * Math.sqrt(dx * dx + dy * dy)) / c.speed;
+      gain -= (2 * Math.sqrt(squared((tile % n) + 0.5 - c.x, Math.floor(tile / n) + 0.5 - c.y))) / c.speed;
     }
     if (gain > bestGain) {
       best = a;
@@ -220,7 +227,7 @@ function tinker(world: World, c: Creature, seen: Map<number, number>): Job | nul
 /** Restlessness of a person who has something to do, added to the pull of exploring. */
 export function workUrge(world: World, c: Creature): number {
   const m = c.mind!;
-  if (m.job && !m.job.trial) return P.workPull;
+  if (m.job && !m.job.trial && !m.job.food) return P.workPull;
   return !m.warm && (world.climate.night || world.climate.temperature < 0) && world.tribes.get(c.tribe)!.fire ? P.workPull * 0.5 : 0;
 }
 
@@ -251,30 +258,35 @@ function findFood(world: World, c: Creature, desperate: boolean): Job | null {
   const m = c.mind!;
   const good = (t: number) => expects(world, m, loreKey(world, Act.Eat, t, -1, 0)) === Result.Food;
   const hearth = hearthInSight(world, c);
+  /** Better on the fire: this person knows how to cook it and that it is good then. */
+  const cooks = (t: number) => {
+    const meal = thing(materialOf(t), Form.Cooked);
+    return hearth !== null && good(meal) && expects(world, m, loreKey(world, Act.Heat, t, -1, heatOf(hearth))) === meal;
+  };
   for (const t of m.bag) {
-    const cooks = hearth && expects(world, m, loreKey(world, Act.Heat, t, -1, heatOf(hearth))) === thing(materialOf(t), Form.Cooked);
-    if (cooks) return workHere(world, c, Act.Heat, t, -1, false, hearth);
+    if (cooks(t)) return workHere(world, c, Act.Heat, t, -1, false, hearth);
     if (good(t)) return workHere(world, c, Act.Eat, t, -1, false);
   }
   const seen = lookAround(world, c);
   let unknown = -1;
   for (const [material, tile] of seen) {
     if (!isPlant(material)) continue;
-    if (good(thing(material))) return takeFrom(world, material, tile, false);
+    if (good(thing(material)) || cooks(thing(material))) return takeFrom(world, material, tile, false);
     if (m.lore[loreKey(world, Act.Eat, thing(material), -1, 0)] === undefined) unknown = material;
   }
   if (!desperate || unknown < 0) return null;
   return m.bag.includes(thing(unknown)) ? workHere(world, c, Act.Eat, thing(unknown), -1, true) : takeFrom(world, unknown, seen.get(unknown)!, true);
 }
 
-/** After a meal at a carcass a person takes a piece along. */
-export function cutPiece(c: Creature, carcass: { meat: number }): void {
+/** Who has eaten from a carcass knows that meat is food, and takes a piece along. */
+export function cutPiece(world: World, c: Creature, carcass: { meat: number }): void {
   const m = c.mind!;
   if (carcass.meat < P.meatPiece * 1.2) return;
   const piece = m.bag.includes(thing(Mat.Meat)) ? thing(Mat.Bone) : thing(Mat.Meat);
   if (m.bag.includes(piece)) return;
   carcass.meat -= P.meatPiece;
   keep(m, piece);
+  learn(world, c, loreKey(world, Act.Eat, thing(Mat.Meat), -1, 0), 'found');
 }
 
 /** The way is blocked or took too long. */
@@ -286,6 +298,17 @@ export function giveUp(m: Mind): void {
 export function wearWeapon(world: World, c: Creature): void {
   const t = bestWeapon(c.mind!);
   if (world.rng.next() < P.weaponBreak * (1.1 - hardness(t))) drop(c.mind!, t);
+}
+
+/** One sees from afar that somebody else was quicker. */
+export function isGone(world: World, c: Creature, { take, a, x, y }: Job): boolean {
+  if (!take || squared(x - c.x, y - c.y) > c.vision * c.vision) return false;
+  return !hasThing(world, materialOf(a), take.tile);
+}
+
+function hasThing(world: World, material: number, tile: number): boolean {
+  if (material === Mat.Wood) return world.plants.trees[tile]! > WOODED;
+  return world.finds.at(tile, world.tick) === material;
 }
 
 /** Does the work itself once the person stands at the place. */
@@ -305,16 +328,12 @@ export function doWork(world: World, c: Creature): void {
 }
 
 function take(world: World, m: Mind, material: number, tile: number): void {
-  const { finds, plants, tick } = world;
-  if (material === Mat.Wood && plants.trees[tile]! > WOODED) {
-    plants.trees[tile]! -= 0.03;
-  } else if (finds.at(tile, tick) === material) {
-    finds.pick(tile, tick);
-  } else {
-    // Somebody was here before.
+  if (!hasThing(world, material, tile)) {
     delete m.places[material];
     return;
   }
+  if (material === Mat.Wood) world.plants.trees[tile]! -= 0.03;
+  else world.finds.pick(tile, world.tick);
   keep(m, thing(material));
 }
 
@@ -334,7 +353,8 @@ function tryOut(world: World, c: Creature, { act, a, b, trial }: Job): void {
   }
   if (trial) m.rest = P.trialPauseYears * YEAR * (1.5 - c.genome[Trait.Curiosity]!);
   const knows = result !== Result.Nothing;
-  learn(world, c, key, 1, 'found', knows);
+  if (knows) learn(world, c, key, 'found');
+  else doubt(c, key);
   if (trial) witness(world, c, key, knows);
   if (!knows) return;
 

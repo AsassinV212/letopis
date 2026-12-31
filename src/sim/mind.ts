@@ -28,7 +28,7 @@ export interface Job {
 /** Only people have one. */
 export interface Mind {
   bag: number[];
-  /** Trial -> strength of the memory. Positive: knows what comes of it. Negative: believes nothing does. */
+  /** Trial -> 1: knows what comes of it, for life. Below 0: believes that nothing does, a doubt that fades. */
   lore: Record<number, number>;
   /** Material -> tile where it was last seen. */
   places: Record<number, number>;
@@ -78,19 +78,19 @@ export function loreKey(world: World, act: ActId, a: number, b: number, heat: nu
   return trialKey(act, a, b, 0);
 }
 
-export function learn(world: World, c: Creature, key: number, strength: number, kind: 'found' | 'heard', knows: boolean): void {
-  const { lore } = c.mind!;
-  const old = lore[key] ?? 0;
-  if (!knows) {
-    // One failure does not shake what someone has seen work.
-    if (old <= 0) lore[key] = Math.min(old, -strength);
-    return;
-  }
-  lore[key] = old > 0 ? Math.min(1, Math.max(old, strength) + 0.1) : strength;
+/** Remembers that something comes of a trial. The first of a tribe to know enters the chronicle. */
+export function learn(world: World, c: Creature, key: number, kind: 'found' | 'heard'): void {
+  c.mind!.lore[key] = 1;
   const tribe = world.tribes.get(c.tribe)!;
   if (tribe.lore[key]) return;
   tribe.lore[key] = 1;
   world.note({ tick: world.tick, kind, tribe: c.tribe, trial: key, person: c.id });
+}
+
+/** Remembers that nothing came of it. One failure does not shake what someone has seen work. */
+export function doubt(c: Creature, key: number): void {
+  const { lore } = c.mind!;
+  if (!(lore[key]! > 0)) lore[key] = -1;
 }
 
 /** Everyone of the tribe who stands near sees what came of a trial. */
@@ -99,7 +99,9 @@ export function witness(world: World, c: Creature, key: number, knows: boolean):
     if (o === c || !o.alive || !o.mind || o.tribe !== c.tribe) return;
     const dx = o.x - c.x;
     const dy = o.y - c.y;
-    if (dx * dx + dy * dy < P.talkRange * P.talkRange) learn(world, o, key, P.hearsay, 'found', knows);
+    if (dx * dx + dy * dy > P.talkRange * P.talkRange) return;
+    if (knows) learn(world, o, key, 'found');
+    else doubt(o, key);
   });
 }
 
@@ -110,17 +112,16 @@ export function teach(world: World, c: Creature, pupil: Creature): void {
   const known: number[] = [];
   for (const key in c.mind!.lore) if (c.mind!.lore[key]! > 0) known.push(Number(key));
   if (known.length === 0) return;
-  const key = known[world.rng.int(known.length)]!;
-  learn(world, pupil, key, c.mind!.lore[key]! * P.hearsay, 'heard', true);
+  learn(world, pupil, known[world.rng.int(known.length)]!, 'heard');
 }
 
-/** Called four times a year: memories that are not refreshed fade away. */
+/** Called four times a year: doubts fade, so what failed once is tried again some day. */
 export function fade(m: Mind): void {
   for (const k of Object.keys(m.lore)) {
     const key = Number(k);
-    const strength = m.lore[key]! * (m.lore[key]! > 0 ? P.memory : P.doubtMemory);
-    if (Math.abs(strength) < P.forgotten) delete m.lore[key];
-    else m.lore[key] = strength;
+    if (m.lore[key]! > 0) continue;
+    m.lore[key]! *= P.doubtMemory;
+    if (m.lore[key]! > -P.forgotten) delete m.lore[key];
   }
 }
 

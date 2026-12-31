@@ -48,6 +48,23 @@ test('saves from before a field was added still load', () => {
   for (const c of loadWorld(save).creatures) expect(c.rivals).toBe(0);
 });
 
+test('people from saves made before things existed start with empty hands and go on living', () => {
+  const save = JSON.parse(print(advance(new World(3), 60))) as Save;
+  delete save.chronicle;
+  delete save.hearths;
+  delete save.picked;
+  for (const t of save.tribes!) {
+    delete (t as Partial<typeof t>).lore;
+    delete (t as Partial<typeof t>).fire;
+  }
+  for (const c of save.creatures) delete (c as Partial<typeof c>).mind;
+  const w = loadWorld(save);
+  expect(w.creatures.some((c) => c.mind)).toBe(true);
+  for (const c of w.creatures) expect(c.mind?.bag ?? []).toEqual([]);
+  advance(w, CONFIG.time.ticksPerYear * 3);
+  expect(w.chronicle.length).toBeGreaterThan(0);
+});
+
 test('meat eaters do not breed in a crowd, plant eaters do', () => {
   const ready = (kind: 'hunter' | 'grazer', count: number) => {
     const w = new World(6);

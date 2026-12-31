@@ -1,0 +1,64 @@
+import { CONFIG } from '../config.ts';
+import type { Job } from '../sim/mind.ts';
+import { Act, Form, Mat, Result, formOf, materialOf, trialOf } from '../sim/things.ts';
+import type { World } from '../sim/world.ts';
+
+const RAW: Record<number, string> = {
+  [Mat.Stone]: 'камень', [Mat.Flint]: 'кремень', [Mat.Wood]: 'палка', [Mat.Bone]: 'кость', [Mat.Coal]: 'уголь',
+  [Mat.Ore]: 'руда', [Mat.Iron]: 'железо', [Mat.Meat]: 'мясо', [Mat.RedBerry]: 'красные ягоды', [Mat.BlueBerry]: 'синие ягоды',
+  [Mat.WhiteBerry]: 'белые ягоды', [Mat.BrownMushroom]: 'бурые грибы', [Mat.RedMushroom]: 'красные грибы', [Mat.Root]: 'коренья',
+};
+const EDGE: Record<number, string> = {
+  [Mat.Stone]: 'каменный нож', [Mat.Flint]: 'кремнёвый нож', [Mat.Wood]: 'заострённая палка', [Mat.Bone]: 'костяной нож', [Mat.Iron]: 'железный нож',
+};
+const HAFTED: Record<number, string> = {
+  [Mat.Stone]: 'копьё с каменным наконечником', [Mat.Flint]: 'копьё с кремнёвым наконечником',
+  [Mat.Bone]: 'копьё с костяным наконечником', [Mat.Iron]: 'копьё с железным наконечником',
+};
+
+export function thingName(t: number): string {
+  const m = materialOf(t);
+  const form = formOf(t);
+  if (form === Form.Edge) return EDGE[m]!;
+  if (form === Form.Hafted) return HAFTED[m]!;
+  if (form === Form.Cooked) return m === Mat.Meat ? 'жареное мясо' : `печёные ${RAW[m]!}`;
+  return RAW[m]!;
+}
+
+export function capital(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** What is known, in one line. */
+export function factText(world: World, key: number): string {
+  const trial = trialOf(key);
+  const { act, a, b, heat } = trial;
+  const result = world.things.result(trial);
+  const one = materialOf(a) === Mat.Meat;
+  if (result === Result.Food) return capital(`${thingName(a)} ${one ? 'съедобно' : 'съедобны'}`);
+  if (result === Result.Poison) return capital(`${thingName(a)} ${one ? 'ядовито' : 'ядовиты'}`);
+  if (result === Result.Fuel) return capital(`${thingName(a)} ${materialOf(a) === Mat.Coal ? 'горит, и огонь от него жарче' : 'горит в костре'}`);
+  const makes = result === Result.Fire ? 'огонь' : thingName(result);
+  if (act === Act.Heat) return `Нагреть${heat > CONFIG.materials.wood.burn ? ' в жарком огне' : ''}: ${thingName(a)} → ${makes}`;
+  return `${act === Act.Hit ? 'Ударить' : result === Result.Fire ? 'Тереть' : 'Соединить'}: ${thingName(a)} и ${thingName(b)} → ${makes}`;
+}
+
+/** What a person is doing right now. */
+export function jobText({ take, act, a, b, trial }: Job): string {
+  if (take) return `идёт за находкой: ${thingName(a)}`;
+  const what = b < 0 ? thingName(a) : `${thingName(a)} и ${thingName(b)}`;
+  if (trial) return `${['пробует на вкус', 'пробует ударить', 'пробует соединить', 'пробует нагреть'][act]}: ${what}`;
+  return `${['ест', 'мастерит', 'мастерит', 'у костра'][act]}: ${what}`;
+}
+
+/** The discoveries that change the life of a tribe, from simple to difficult. */
+export const MILESTONES: { name: string; reached: (key: number, result: number) => boolean }[] = [
+  { name: 'Съедобные растения', reached: (key, r) => r === Result.Food && materialOf(trialOf(key).a) !== Mat.Meat },
+  { name: 'Яды', reached: (_, r) => r === Result.Poison },
+  { name: 'Острый нож', reached: (_, r) => r >= 0 && formOf(r) === Form.Edge && materialOf(r) !== Mat.Wood },
+  { name: 'Копьё', reached: (_, r) => r >= 0 && formOf(r) === Form.Hafted },
+  { name: 'Добыча огня', reached: (_, r) => r === Result.Fire },
+  { name: 'Готовка на огне', reached: (_, r) => r >= 0 && formOf(r) === Form.Cooked },
+  { name: 'Жаркий угольный огонь', reached: (key, r) => r === Result.Fuel && materialOf(trialOf(key).a) === Mat.Coal },
+  { name: 'Железо из руды', reached: (_, r) => r >= 0 && formOf(r) === Form.Raw },
+];

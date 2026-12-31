@@ -1,6 +1,7 @@
 import { CONFIG } from '../config.ts';
 import { hash2 } from '../sim/rng.ts';
 import type { Creature } from '../sim/creature.ts';
+import { thing } from '../sim/things.ts';
 import type { World } from '../sim/world.ts';
 import { Camera } from './camera.ts';
 import { bodyLength, drawFigure, drawSketch, type Pose } from './creatures.ts';
@@ -8,8 +9,11 @@ import { MapLayer } from './mapLayer.ts';
 import { INK } from './palette.ts';
 import { drawPersonFigure, drawPersonSketch } from './people.ts';
 import { Parchment } from './parchment.ts';
+import { drawHearth, drawThing } from './things.ts';
 
 const SKETCH_FROM = 20;
+/** Pixels per tile from which things on the ground are drawn. */
+const FINDS_FROM = 11;
 
 /** Circle under the pointer while a god-mode tool is chosen. */
 export interface Brush {
@@ -88,10 +92,13 @@ export class Renderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.parchment.draw(ctx, camera);
     this.map.draw(ctx, camera, this.dpr, 7);
+    this.drawFinds();
     this.drawCarcasses();
+    this.drawHearths();
     this.drawCreatures(dt, speed);
     this.drawFires();
     this.drawNight(dt, speed);
+    this.drawGlow();
     this.drawBrush();
   }
 
@@ -155,6 +162,56 @@ export class Renderer {
     ctx.beginPath();
     ctx.ellipse(x, y + length * 0.1, Math.max(13, length * 1.05), Math.max(11, length * 0.85), 0, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Berries, mushrooms and stones lying about, once one looks closely enough. */
+  private drawFinds(): void {
+    const { ctx, camera } = this;
+    if (camera.scale < FINDS_FROM) return;
+    const { terrain, knowledge, finds, tick } = this.world;
+    const n = terrain.size;
+    const x1 = Math.min(n - 1, Math.floor(camera.toWorldX(camera.width)));
+    const y1 = Math.min(n - 1, Math.floor(camera.toWorldY(camera.height)));
+    const r = Math.min(11, camera.scale * 0.2);
+    for (let y = Math.max(0, Math.floor(camera.toWorldY(0))); y <= y1; y++) {
+      for (let x = Math.max(0, Math.floor(camera.toWorldX(0))); x <= x1; x++) {
+        const i = y * n + x;
+        if (!finds.kind[i] || !knowledge.known[i]) continue;
+        const m = finds.at(i, tick);
+        if (m >= 0) drawThing(ctx, thing(m), camera.toScreenX(x + 0.5), camera.toScreenY(y + 0.5), r);
+      }
+    }
+  }
+
+  private drawHearths(): void {
+    const { ctx, camera } = this;
+    const s = Math.max(5, camera.scale * 0.8);
+    for (const h of this.world.hearths) {
+      if (!this.isSeen(h)) continue;
+      const flicker = hash2(Math.floor(h.x * 8), Math.floor(h.y * 8), Math.floor(this.frame / 7));
+      drawHearth(ctx, camera.toScreenX(h.x), camera.toScreenY(h.y), s, flicker, h.hot > 0);
+    }
+  }
+
+  /** Fires shine through the night. */
+  private drawGlow(): void {
+    if (this.darkness < 0.05 || !this.world.hearths.length) return;
+    const { ctx, camera } = this;
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = this.darkness;
+    for (const h of this.world.hearths) {
+      if (!this.isSeen(h)) continue;
+      const x = camera.toScreenX(h.x);
+      const y = camera.toScreenY(h.y);
+      const r = CONFIG.people.hearthReach * camera.scale;
+      const light = ctx.createRadialGradient(x, y, 0, x, y, r);
+      light.addColorStop(0, '#ffd58a');
+      light.addColorStop(1, 'rgba(255,190,110,0)');
+      ctx.fillStyle = light;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
     ctx.restore();
   }
 

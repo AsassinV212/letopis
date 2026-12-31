@@ -35,11 +35,19 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
   - `brain.ts` + `genome.ts`: a genome is 8 visible traits followed by brain weights
   - People are `Creature`s with `tribe > 0` and `species === 0`; `tribes.ts` has tribe sizes and names.
     Statistics of genes and the acceptance criteria cover animals only
+  - `things.ts`: a thing is one number, material and form. What comes of a trial follows from the properties
+    in `CONFIG.materials`; there is no list of recipes and none may be added. Which plants are poisonous
+    depends on the seed
+  - `finds.ts`: things lying on tiles, derived from the seed; only picked plants are state
+  - `mind.ts`: bag, memory and job of a person, teaching, the chronicle. What is known lasts for life and is lost
+    to the tribe when its last keeper dies; only doubts ("nothing comes of it") fade
+  - `work.ts`: how people use what they know (food, fire, weapons) and what they try out of curiosity.
+    Plans may use nothing but the person's own `lore`
   - `knowledge.ts`: who knows which tiles. One common knower now, one per tribe in stage 3
   - `serialize.ts`: full state; a loaded world must continue identically (tested).
     A new field in `CreatureState` is saved automatically, new world state must be added by hand
 - `src/render`: map layers, creatures, camera. `mapLayer.ts` caches chunks and repaints only changed ones
-- `src/ui`: panels, charts, god mode
+- `src/ui`: panels, charts, god mode. `words.ts` puts things, facts and jobs into Russian
 - `src/app`: game loop, input, storage
 - `scripts/headless.ts`: ten-seed acceptance run
 - `tests`: Vitest

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config.ts';
-import { expects, fade, learn, recount } from '../src/sim/mind.ts';
+import { Trait } from '../src/sim/genome.ts';
+import { doubt, expects, fade, learn, recount } from '../src/sim/mind.ts';
 import { loadWorld, saveWorld } from '../src/sim/serialize.ts';
 import { Act, Form, Mat, Result, Things, thing, trialKey, trialOf, weaponPower } from '../src/sim/things.ts';
-import { doWork } from '../src/sim/work.ts';
+import { doWork, forage, isGone } from '../src/sim/work.ts';
 import { World } from '../src/sim/world.ts';
 
 const FOODS = [Mat.RedBerry, Mat.BlueBerry, Mat.WhiteBerry, Mat.BrownMushroom, Mat.RedMushroom];
@@ -78,25 +79,78 @@ describe('knowledge', () => {
     expect(c.mind!.bag).toEqual([thing(Mat.Iron)]);
   });
 
-  it('is lost to the tribe when nobody remembers it', () => {
+  it('is lost to the tribe only when everyone who had it is dead', () => {
     const w = new World(5);
-    const c = w.creatures.find((o) => o.mind)!;
-    const tribe = w.tribes.get(c.tribe)!;
+    const [a, b] = w.creatures.filter((o) => o.tribe === 1);
+    const tribe = w.tribes.get(1)!;
     const key = trialKey(Act.Eat, thing(Mat.Root), -1, 0);
-    learn(w, c, key, 1, 'found', true);
+    learn(w, a!, key, 'found');
+    learn(w, b!, key, 'heard');
+    // It is one discovery, however many people share it, and no time wipes it out.
+    expect(w.chronicle.filter((e) => e.trial === key)).toHaveLength(1);
+    for (let quarter = 0; quarter < 200; quarter++) fade(a!.mind!);
+    recount(w);
+    expect(tribe.lore[key]).toBe(2);
+    w.kill(a!, 'age');
     recount(w);
     expect(tribe.lore[key]).toBe(1);
+    w.kill(b!, 'age');
+    recount(w);
+    expect(tribe.lore[key]).toBeUndefined();
+    expect(w.chronicle.at(-1)).toMatchObject({ kind: 'lost', tribe: 1, trial: key });
+  });
+
+  it('a failure is remembered for some years and never outweighs what is known', () => {
+    const w = new World(5);
+    const c = w.creatures.find((o) => o.mind)!;
+    const key = trialKey(Act.Join, thing(Mat.Wood), thing(Mat.Wood), 0);
+    doubt(c, key);
+    expect(expects(w, c.mind!, key)).toBe(Result.Nothing);
     let quarters = 0;
     while (c.mind!.lore[key]) {
       fade(c.mind!);
       quarters++;
     }
-    // Long enough to pass it on, short enough to matter.
-    expect(quarters / 4).toBeGreaterThan(5);
-    expect(quarters / 4).toBeLessThan(CONFIG.people.lifespanYears[1]);
-    recount(w);
-    expect(tribe.lore[key]).toBeUndefined();
-    expect(w.chronicle.at(-1)).toMatchObject({ kind: 'lost', tribe: c.tribe, trial: key });
+    expect(quarters / 4).toBeGreaterThan(3);
+    expect(quarters / 4).toBeLessThan(8);
+    learn(w, c, key, 'found');
+    doubt(c, key);
+    expect(expects(w, c.mind!, key)).toBe(Result.Fire);
+  });
+
+  it('curious people try new things more often', () => {
+    const restAfterTrial = (curiosity: number) => {
+      const w = new World(5);
+      const c = w.creatures.find((o) => o.mind)!;
+      c.genome[Trait.Curiosity] = curiosity;
+      work(w, Act.Hit, thing(Mat.Flint), thing(Mat.Stone));
+      return c.mind!.rest;
+    };
+    expect(restAfterTrial(0.9)).toBeLessThan(restAfterTrial(0.1) / 2);
+  });
+
+  it('hungry people leave a bush to whoever is nearer and see when it is empty', () => {
+    const w = new World(5, [3]);
+    const { terrain, finds } = w;
+    const n = terrain.size;
+    // One bush far from all others, two people beside it.
+    finds.kind.fill(0);
+    const tile = terrain.landTiles.find((i) => [1, 2, 3, 4].every((k) => terrain.isLand((i % n) + k, Math.floor(i / n))))!;
+    finds.kind[tile] = Mat.RedBerry + 1;
+    const [near, far] = w.creatures.filter((c) => c.mind);
+    [near!, far!].forEach((c, i) => {
+      c.x = (tile % n) + 1.5 + i * 2;
+      c.y = Math.floor(tile / n) + 0.5;
+      c.energy = 1;
+      learn(w, c, trialKey(Act.Eat, thing(Mat.RedBerry), -1, 0), 'found');
+    });
+    w.grid.rebuild(w.creatures);
+    expect(forage(w, near!)).toBe(true);
+    expect(near!.mind!.job!.take).toEqual({ tile });
+    expect(forage(w, far!)).toBe(false);
+    expect(isGone(w, near!, near!.mind!.job!)).toBe(false);
+    finds.pick(tile, w.tick);
+    expect(isGone(w, near!, near!.mind!.job!)).toBe(true);
   });
 
   it('survives saving: a loaded world goes on exactly like the original', () => {

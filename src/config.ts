@@ -189,16 +189,13 @@ export const CONFIG = {
     hearthMax: 1500,
     /** Meat a person cuts off a carcass for later. */
     meatPiece: 60,
-    /** Share of a memory kept per quarter of a year, and the strength below which it is gone. */
-    memory: 0.97,
+    /** Share of a doubt kept per quarter of a year, and the strength below which it is gone: about five years. */
     doubtMemory: 0.9,
     forgotten: 0.12,
     /** Chance per look around to teach someone within `talkRange` tiles; strangers are told less. */
     teachChance: 0.03,
     strangerTalk: 0.25,
     talkRange: 3,
-    /** Share of the strength that survives being told or watched. */
-    hearsay: 0.75,
     /** Share of the sight range that ends up on the map. */
     mapping: 0.4,
   },

@@ -2,8 +2,11 @@ import { Action } from '../sim/brain.ts';
 import type { Creature } from '../sim/creature.ts';
 import { Trait } from '../sim/genome.ts';
 import { hash2 } from '../sim/rng.ts';
+import { Form, formOf } from '../sim/things.ts';
+import { bestWeapon } from '../sim/work.ts';
 import type { Pose } from './creatures.ts';
 import { INK } from './palette.ts';
+import { thingColor } from './things.ts';
 
 /** Dyes for the cloaks: every tribe has its own. */
 const CLOAKS = ['#a4472f', '#3f6e8c', '#c08a2c', '#5d7a3c', '#7c5388', '#3d7f74', '#8a5a34', '#5b5f7a'];
@@ -32,13 +35,41 @@ export function drawPersonFigure(ctx: CanvasRenderingContext2D, c: Creature, x: 
   ctx.stroke();
 }
 
+/** A spear stands upright in the hand at (x, y), a knife points forward. */
+function drawWeapon(ctx: CanvasRenderingContext2D, weapon: number, x: number, y: number, line: number): void {
+  const spear = formOf(weapon) === Form.Hafted;
+  ctx.strokeStyle = INK;
+  if (spear) {
+    ctx.lineWidth = 0.03;
+    ctx.beginPath();
+    ctx.moveTo(x - 0.03, y + 0.36);
+    ctx.lineTo(x + 0.04, y - 0.5);
+    ctx.stroke();
+  }
+  ctx.fillStyle = thingColor(weapon);
+  ctx.lineWidth = line;
+  ctx.beginPath();
+  if (spear) {
+    ctx.moveTo(x + 0.055, y - 0.66);
+    ctx.lineTo(x + 0.085, y - 0.49);
+    ctx.lineTo(x + 0.005, y - 0.5);
+  } else {
+    ctx.moveTo(x + 0.17, y - 0.08);
+    ctx.lineTo(x + 0.02, y + 0.03);
+    ctx.lineTo(x, y - 0.03);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
 /** Close up: a person in a tribal cloak, built by the genome. */
 export function drawPersonSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pose, x: number, y: number, height: number): void {
   const g = c.genome;
   const child = c.age < c.maturity;
   const old = c.age > c.lifespan * 0.75;
   const resting = c.action === Action.Rest;
-  const gathering = c.action === Action.Graze && !c.hasTarget;
+  const gathering = !c.hasTarget && (c.action === Action.Graze || (c.action === Action.Explore && !!c.mind?.job));
   const line = Math.max(0.012, 1.1 / height);
   const skin = SKINS[Math.floor(g[Trait.Tone]! * 3.99)]!;
   const hair = old ? HAIR[3]! : HAIR[Math.floor(g[Trait.Hue]! * 2.99)]!;
@@ -118,6 +149,8 @@ export function drawPersonSketch(ctx: CanvasRenderingContext2D, c: Creature, pos
   ctx.quadraticCurveTo(0, 0.1, wide - 0.005, 0.07);
   ctx.stroke();
 
+  const weapon = c.mind ? bestWeapon(c.mind) : -1;
+  if (weapon >= 0 && !resting) drawWeapon(ctx, weapon, 0.04 + reach, 0.12, line);
   limb(0.03, -0.17, 0.09 + reach * 0.4, -0.02, 0.04 + reach, 0.12, 0.045, skin);
 
   // Head: hair behind, face, eye, nose.
