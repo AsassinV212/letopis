@@ -21,14 +21,23 @@ export function isStanding(h: House): boolean {
 }
 
 function squared(h: House, p: { x: number; y: number }): number {
-  return (h.x - p.x) ** 2 + (h.y - p.y) ** 2;
+  const dx = h.x - p.x;
+  const dy = h.y - p.y;
+  return dx * dx + dy * dy;
 }
 
 export function nearestHouse(world: World, p: { x: number; y: number }, reach: number, fits: (h: House) => boolean): House | null {
   let best: House | null = null;
   let bestD = reach * reach;
-  for (const h of world.houses) {
-    const d = squared(h, p);
+  const { x, y } = p;
+  const { houses } = world;
+  for (let i = 0; i < houses.length; i++) {
+    const h = houses[i]!;
+    const dy = h.y - y;
+    // Most houses are far away, and half of the distance tells it.
+    if (dy * dy >= bestD) continue;
+    const dx = h.x - x;
+    const d = dx * dx + dy * dy;
     if (d >= bestD || !fits(h)) continue;
     best = h;
     bestD = d;

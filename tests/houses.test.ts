@@ -62,6 +62,7 @@ test('those who know how fell trees and put up a house, and the woods get thinne
 test('nobody builds without having learned what logs are good for', () => {
   const { w, c } = builder();
   delete c.mind!.lore[trialKey(Act.Join, LOG, LOG, 0)];
+  c.mind!.ways = undefined;
   c.mind!.rest = Infinity;
   expect(expects(w, c.mind!, trialKey(Act.Join, LOG, LOG, 0))).not.toBe(Result.House);
   toil(w, c, () => w.houses.length > 0);

@@ -5,9 +5,9 @@ import { isPlant } from './finds.ts';
 import { Trait } from './genome.ts';
 import { Pact, trespass } from './diplomacy.ts';
 import { build, buildingSite, isStanding, nearestHouse } from './houses.ts';
-import { doubt, expects, learn, loreKey, notePlace, witness, type Job, type Mind } from './mind.ts';
+import { doubt, expects, learn, loreKey, notePlace, waysOf, witness, type Job, type Mind } from './mind.ts';
 import {
-  Act, Form, LOG, Mat, Result, TREE, burnHeat, burnLength, formOf, hardness, isDigger, materialOf, thing, trialOf, usedUp, weaponPower, type ActId,
+  Act, Form, LOG, Mat, Result, TREE, burnHeat, burnLength, formOf, hardness, isDigger, materialOf, thing, usedUp, weaponPower, type ActId,
 } from './things.ts';
 import type { Hearth, World } from './world.ts';
 
@@ -68,12 +68,8 @@ const HOUSE_WORTH = 2;
 function usesOf(world: World, c: Creature): Map<number, number> {
   const m = c.mind!;
   const uses = new Map<number, number>();
-  const ways: { a: number; b: number; gives: number }[] = [];
-  for (const k in m.lore) {
-    const gives = expects(world, m, Number(k))!;
-    if (gives < 0 && gives !== Result.House) continue;
-    const { a, b } = trialOf(Number(k));
-    ways.push({ a, b, gives });
+  const ways = waysOf(world, m).filter(({ gives }) => gives >= 0 || gives === Result.House);
+  for (const { gives } of ways) {
     if (gives === Result.House) uses.set(gives, HOUSE_WORTH);
     else if (isDigger(gives)) uses.set(gives, DIGGER_WORTH);
     else if (weaponPower(gives) > weaponOf(c) * BETTER) uses.set(gives, weaponPower(gives));
@@ -144,32 +140,42 @@ export function heatOf(h: Hearth): number {
   return h.hot > 0 ? CONFIG.materials.coal.burn : CONFIG.materials.wood.burn;
 }
 
+/** Used over and over: whoever is around. */
+const neighbours: Creature[] = [];
+
 /** Things in sight: material -> nearest tile. Remembers the places as well. */
 function lookAround(world: World, c: Creature): Map<number, number> {
-  const { terrain, finds, plants, tick } = world;
-  const n = terrain.size;
+  const { finds, tick } = world;
+  const { trees, burning } = world.plants;
+  const { kind } = finds;
+  const n = world.terrain.size;
   const seen = new Map<number, number>();
   const nearest = new Map<number, number>();
   const r = c.vision;
   /** Plants that somebody nearer is already walking to. */
   const taken = new Set<number>();
-  world.grid.near(c.x, c.y, r, (o) => {
-    const job = o.mind?.job;
-    if (o === c || !job?.take) return;
+  const count = world.grid.around(c.x, c.y, r, neighbours);
+  for (let k = 0; k < count; k++) {
+    const o = neighbours[k]!;
+    const job = o.mind ? o.mind.job : null;
+    if (!job || !job.take || o === c) continue;
     if (squared(job.x - o.x, job.y - o.y) < squared(job.x - c.x, job.y - c.y)) taken.add(job.take.tile);
-  });
+  }
+  const r2 = r * r;
+  const x0 = Math.max(0, Math.floor(c.x - r));
   const y1 = Math.min(n - 1, Math.floor(c.y + r));
   const x1 = Math.min(n - 1, Math.floor(c.x + r));
   let woodD = Infinity;
   let wood = -1;
   for (let y = Math.max(0, Math.floor(c.y - r)); y <= y1; y++) {
     const dy = squared(y + 0.5 - c.y, 0);
-    for (let x = Math.max(0, Math.floor(c.x - r)); x <= x1; x++) {
+    for (let x = x0; x <= x1; x++) {
       const i = y * n + x;
-      const isFind = finds.kind[i]! > 0;
-      if (!isFind && plants.trees[i]! <= WOODED) continue;
-      const d = dy + squared(x + 0.5 - c.x, 0);
-      if (d >= r * r || plants.burning[i]) continue;
+      const isFind = kind[i]! > 0;
+      if (!isFind && trees[i]! <= WOODED) continue;
+      const dx = x + 0.5 - c.x;
+      const d = dy + dx * dx;
+      if (d >= r2 || burning[i]) continue;
       if (!isFind) {
         if (d < woodD) {
           woodD = d;
@@ -242,11 +248,8 @@ function stepTowards(world: World, c: Creature, goal: number, depth = 0): Job | 
     const tile = placeOf(world, c, materialOf(goal));
     if (tile !== undefined) return takeFrom(world, materialOf(goal), tile, false);
   }
-  for (const k in m.lore) {
-    const key = Number(k);
-    if (expects(world, m, key) !== goal) continue;
-    const { act, a, b, heat } = trialOf(key);
-    if (act === Act.Eat) continue;
+  for (const { act, a, b, heat, gives } of waysOf(world, m)) {
+    if (gives !== goal || act === Act.Eat) continue;
     const missing = lacks(m, a, b);
     let step: Job | null;
     if (missing >= 0) step = missing === goal ? null : stepTowards(world, c, missing, depth + 1);
@@ -275,11 +278,8 @@ function feedFire(world: World, c: Creature, hearth: Hearth, heat: number): Job 
   const n = world.terrain.size;
   let best = -1;
   let bestGain = -Infinity;
-  for (const k in m.lore) {
-    const key = Number(k);
-    if (expects(world, m, key) !== Result.Fuel) continue;
-    const { a } = trialOf(key);
-    if (burnHeat(a) < heat) continue;
+  for (const { a, gives } of waysOf(world, m)) {
+    if (gives !== Result.Fuel || burnHeat(a) < heat) continue;
     let gain = burnTicks(a);
     if (!m.bag.includes(a)) {
       const tile = placeOf(world, c, materialOf(a));
@@ -309,9 +309,8 @@ function betterWeapon(world: World, c: Creature): Job | null {
   const m = c.mind!;
   const own = weaponOf(c);
   const known: number[] = [];
-  for (const k in m.lore) {
-    const t = expects(world, m, Number(k))!;
-    if (t >= 0 && weaponPower(t) > own * BETTER && !known.includes(t)) known.push(t);
+  for (const { gives } of waysOf(world, m)) {
+    if (gives >= 0 && weaponPower(gives) > own * BETTER && !known.includes(gives)) known.push(gives);
   }
   known.sort((x, y) => weaponPower(y) - weaponPower(x) || x - y);
   for (const t of known) {
@@ -323,7 +322,7 @@ function betterWeapon(world: World, c: Creature): Job | null {
 
 /** A roof over the head: for those who have learned what logs are good for. */
 function buildHouse(world: World, c: Creature): Job | null {
-  if (!Object.keys(c.mind!.lore).some((k) => expects(world, c.mind!, Number(k)) === Result.House)) return null;
+  if (!waysOf(world, c.mind!).some((w) => w.gives === Result.House)) return null;
   const site = buildingSite(world, c);
   const step = site && stepTowards(world, c, Result.House);
   return step && step.a === LOG && step.b === LOG ? { ...step, x: site.x, y: site.y } : step;

@@ -76,6 +76,8 @@ export function think(world: World, c: Creature): void {
   /** Nobody goes hunting with meat in the bag: it is eaten first. */
   const stocked = c.mind !== null && c.mind.bag.some((t) => materialOf(t) === Mat.Meat);
   const sight2 = vision * vision;
+  /** Who stands among trees is not seen from farther than this. */
+  const hidden = vision * C.forestCover;
   /** The tribe asked about last, and whether it has promised to stand by: neighbours come in groups. */
   let asked = 0;
   let helps = false;
@@ -87,8 +89,7 @@ export function think(world: World, c: Creature): void {
     const dx = o.x - myX;
     const dy = o.y - myY;
     const d = Math.sqrt(dx * dx + dy * dy);
-    const cover = plants.trees[Math.floor(o.y) * n + Math.floor(o.x)]! > 0.4 ? C.forestCover : 1;
-    if (d > vision * cover) continue;
+    if (d > hidden && plants.trees[Math.floor(o.y) * n + Math.floor(o.x)]! > 0.4) continue;
     if (o.species === species) {
       if (o.tribe && d < friendD) {
         friend = o;
@@ -127,17 +128,17 @@ export function think(world: World, c: Creature): void {
   c.kin = kin + helpers;
   const callRange = C.callRange * (1 + C.howl * c.meatSkill);
   if (ready && !mate) {
-    grid.near(myX, myY, callRange, (o) => {
-      // Distance first: it is the cheapest question and turns most of them down.
+    const heard = grid.within(myX, myY, callRange, around);
+    for (let k = 0; k < heard; k++) {
+      const o = around[k]!;
       const dx = o.x - myX;
       const dy = o.y - myY;
       const d = Math.sqrt(dx * dx + dy * dy);
-      if (d >= callRange || d >= mateD || o === c || !o.alive || !canMate(o)) return;
-      if (compatible(c, o)) {
-        mate = o;
-        mateD = d;
-      }
-    });
+      // Distance first: it is the cheapest question and turns most of them down.
+      if (d >= callRange || d >= mateD || o === c || !o.alive || !canMate(o) || !compatible(c, o)) continue;
+      mate = o;
+      mateD = d;
+    }
   }
 
   // Carrion counts as prey that does not run.

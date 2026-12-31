@@ -1,6 +1,6 @@
 import { CONFIG } from '../config.ts';
 import type { Creature } from './creature.ts';
-import { expects } from './mind.ts';
+import { waysOf } from './mind.ts';
 import { Result } from './things.ts';
 import type { World } from './world.ts';
 
@@ -59,9 +59,7 @@ function change(r: Relation, by: number): void {
 }
 
 function canSign(world: World, c: Creature): boolean {
-  const { lore } = c.mind!;
-  for (const k in lore) if (lore[k]! > 0 && expects(world, c.mind!, Number(k)) === Result.Sign) return true;
-  return false;
+  return waysOf(world, c.mind!).some((w) => w.gives === Result.Sign);
 }
 
 /** Two strangers have talked: they trust each other a little more and may come to terms for their tribes. */
