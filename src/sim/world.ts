@@ -1,0 +1,264 @@
+import { CONFIG } from '../config.ts';
+import { act, think } from './behaviour.ts';
+import { Climate } from './climate.ts';
+import type { Command, SpawnKind } from './commands.ts';
+import { Action } from './brain.ts';
+import { embody, growth, lifespanFor, maxEnergy, newState, type Creature } from './creature.ts';
+import { Trait, breed, founderGenome, randomStock, type Genome } from './genome.ts';
+import { Grid } from './grid.ts';
+import { addSample, takeSample, type Sample } from './history.ts';
+import { Knowledge } from './knowledge.ts';
+import { Plants } from './plants.ts';
+import { Rng } from './rng.ts';
+import { SpeciesBook } from './species.ts';
+import { Biome, Terrain } from './terrain.ts';
+
+const C = CONFIG.creatures;
+const YEAR = CONFIG.time.ticksPerYear;
+
+export type DeathCause = 'hunger' | 'age' | 'hunted' | 'wounds' | 'fire' | 'player';
+
+export interface Carcass {
+  id: number;
+  x: number;
+  y: number;
+  meat: number;
+}
+
+/** The whole simulation. Knows nothing about the browser. */
+export class World {
+  readonly seed: number;
+  readonly terrain: Terrain;
+  readonly plants: Plants;
+  readonly climate = new Climate();
+  readonly knowledge: Knowledge;
+  readonly species: SpeciesBook;
+  readonly rng: Rng;
+  readonly grid: Grid<Creature>;
+  readonly carcassGrid: Grid<Carcass>;
+  readonly byId = new Map<number, Creature>();
+  readonly history: Sample[] = [];
+  readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, player: 0 };
+  creatures: Creature[] = [];
+  carcasses: Carcass[] = [];
+  tick = 0;
+  births = 0;
+  nextId = 1;
+  private newborn: Creature[] = [];
+  private pending: Command[] = [];
+
+  /** With `populate` false the world stays empty, ready to be filled from a save. */
+  constructor(seed: number, populate = true) {
+    this.seed = seed;
+    this.rng = new Rng(seed);
+    this.terrain = new Terrain(seed);
+    this.plants = new Plants(this.terrain);
+    this.knowledge = new Knowledge(this.terrain.size);
+    this.species = new SpeciesBook(seed);
+    this.grid = new Grid(this.terrain.size);
+    this.carcassGrid = new Grid(this.terrain.size);
+    if (!populate) return;
+    this.plants.seed(this.rng);
+    this.placeFounders();
+    this.record();
+  }
+
+  get year(): number {
+    return this.tick / YEAR;
+  }
+
+  /** The only way to change the world from outside. Takes effect at the start of the next step. */
+  command(c: Command): void {
+    this.pending.push(c);
+  }
+
+  /** Applies waiting commands now, so that edits are visible while the game is paused. */
+  applyCommands(): void {
+    if (this.pending.length === 0) return;
+    const commands = this.pending;
+    this.pending = [];
+    for (const c of commands) this.apply(c);
+    this.sweep();
+  }
+
+  step(): void {
+    this.applyCommands();
+    const { rng, climate, plants } = this;
+    climate.update(this.tick, rng);
+    plants.grow(this.tick, climate, rng);
+    plants.burn(climate, rng);
+    this.grid.rebuild(this.creatures);
+    this.carcassGrid.rebuild(this.carcasses);
+
+    const cold = Math.max(0, -climate.temperature) * C.coldCost;
+    for (const c of this.creatures) if (c.alive) this.live(c, cold);
+
+    const decay = 1 - CONFIG.creatures.meatDecayPerYear / YEAR;
+    for (const k of this.carcasses) k.meat = k.meat * decay - 0.005;
+    this.carcasses = this.carcasses.filter((k) => k.meat > C.meatLeftovers);
+    this.sweep();
+
+    this.tick++;
+    if (this.tick % YEAR === 0) this.species.recentre(this.creatures);
+    if (this.tick % (YEAR / CONFIG.history.samplesPerYear) === 0) this.record();
+  }
+
+  kill(c: Creature, cause: DeathCause): void {
+    if (!c.alive) return;
+    c.alive = false;
+    this.deaths[cause]++;
+    this.byId.delete(c.id);
+    this.species.leave(c.species, this.tick);
+    if (cause === 'player') return;
+    const g = growth(c);
+    this.carcasses.push({ id: this.nextId++, x: c.x, y: c.y, meat: C.meatPerMass * c.mass * g * g + Math.max(0, c.energy) * 0.5 });
+  }
+
+  giveBirth(mother: Creature, father: Creature): void {
+    if (this.byId.size >= C.maxCount) return;
+    const genome = breed(mother.genome, father.genome, this.rng);
+    const cost = C.birthCost * maxEnergy(mother);
+    const share = C.partnerCost * maxEnergy(father);
+    mother.energy -= cost;
+    father.energy -= share;
+    const pause = C.birthPauseYears * YEAR;
+    mother.pause = pause;
+    father.pause = pause * 0.5;
+    mother.children++;
+    father.children++;
+    const child = this.settle(genome, mother.x, mother.y, mother.species);
+    // Everything the parents gave stays with the child: a reserve for its first weeks.
+    child.energy = cost + share;
+    child.parents = [mother.id, father.id];
+    child.generation = Math.max(mother.generation, father.generation) + 1;
+    child.memX = mother.memX;
+    child.memY = mother.memY;
+    child.memValue = mother.memValue;
+    this.births++;
+    this.newborn.push(child);
+  }
+
+  private live(c: Creature, cold: number): void {
+    c.age++;
+    if (c.pause > 0) c.pause--;
+    if ((this.tick + c.id) % C.thinkEveryTicks === 0) {
+      think(this, c);
+      this.knowledge.reveal(c.x, c.y, c.vision * 0.6);
+    }
+    act(this, c);
+    const g = growth(c);
+    const resting = c.action === Action.Rest;
+    const fast = 1 - C.fasting * c.meatSkill * Math.max(0, 1 - c.energy / maxEnergy(c));
+    c.energy -= c.basal * g * (1 + cold / c.size) * (resting ? C.restSaving : 1) * fast;
+    if (c.health < 1 && c.energy > 0) c.health = Math.min(1, c.health + C.healPerTick * (resting ? 3 : 1));
+    const tile = Math.floor(c.y) * this.terrain.size + Math.floor(c.x);
+    if (this.plants.burning[tile]) {
+      c.health -= CONFIG.fire.damagePerTick;
+      if (c.health <= 0) this.kill(c, 'fire');
+    }
+    if (c.energy <= 0) this.kill(c, 'hunger');
+    else if (c.health <= 0) this.kill(c, 'wounds');
+    else if (c.age > c.lifespan) this.kill(c, 'age');
+  }
+
+  /** Drops the dead and lets in the newborn. */
+  private sweep(): void {
+    this.creatures = this.creatures.filter((c) => c.alive);
+    if (this.newborn.length) this.creatures.push(...this.newborn);
+    this.newborn = [];
+  }
+
+  private record(): void {
+    addSample(this.history, takeSample(this.tick, this.creatures, this.species.listed().length));
+  }
+
+  /** Gives a genome a body and a species. The caller adds it to `newborn`. */
+  private settle(genome: Genome, x: number, y: number, motherSpecies: number): Creature {
+    const state = newState(this.nextId++, x, y);
+    state.lifespan = lifespanFor(genome, this.rng.next());
+    const c = embody(state, genome);
+    const s = motherSpecies ? this.species.classify(genome, motherSpecies, this.tick) : this.species.create(genome, this.tick, 0);
+    c.species = s.id;
+    this.species.join(s);
+    this.byId.set(c.id, c);
+    return c;
+  }
+
+  private placeFounders(): void {
+    const n = this.terrain.size;
+    const home = this.terrain.landTiles.filter((i) => {
+      const b = this.terrain.biome[i];
+      return b === Biome.Meadow || b === Biome.Forest;
+    });
+    const herds = C.founderGrazerDiets.map((diet) => {
+      const i = home[this.rng.int(home.length)]!;
+      const place = { x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5 };
+      this.placeStock(place.x, place.y, C.foundersPerHerd, randomStock(this.rng, diet), 9);
+      return place;
+    });
+    const pack = randomStock(this.rng, C.founderHunterDiet);
+    // A slow or short-sighted hunter would not have made it to the island at all.
+    for (const t of [Trait.Speed, Trait.Vision]) pack[t] = Math.max(pack[t]!, this.rng.range(...C.founderHunterSenses));
+    let species = 0;
+    for (const { x, y } of herds) species = this.placeStock(x, y, C.huntersPerHerd, pack, 9, species);
+    this.sweep();
+  }
+
+  /** Scatters relatives around a point. Returns their species. */
+  private placeStock(x: number, y: number, count: number, traits: readonly number[], spread: number, species = 0): number {
+    for (let k = 0; k < count && this.byId.size < C.maxCount; k++) {
+      let px = x;
+      let py = y;
+      for (let t = 0; t < 8; t++) {
+        const qx = x + this.rng.range(-spread, spread);
+        const qy = y + this.rng.range(-spread, spread);
+        if (this.terrain.isLand(qx, qy)) {
+          px = qx;
+          py = qy;
+          break;
+        }
+      }
+      const c = this.settle(founderGenome(traits, this.rng), px, py, species);
+      species ||= c.species;
+      c.age = Math.floor(this.rng.next() * c.lifespan * 0.6);
+      c.energy = maxEnergy(c) * 0.8;
+      this.newborn.push(c);
+    }
+    return species;
+  }
+
+  private apply(c: Command): void {
+    const n = this.terrain.size;
+    switch (c.type) {
+      case 'food':
+        this.plants.feed(c.x, c.y, c.radius);
+        break;
+      case 'spawn': {
+        if (!this.terrain.isLand(c.x, c.y)) break;
+        const diets: Record<SpawnKind, [number, number]> = { grazer: [0.05, 0.25], hunter: [0.7, 0.9], random: [0, 1] };
+        this.placeStock(c.x, c.y, c.count, randomStock(this.rng, diets[c.kind]), 3);
+        for (const b of this.newborn) this.knowledge.reveal(b.x, b.y, b.vision * 0.6);
+        break;
+      }
+      case 'remove':
+        for (const o of this.creatures) {
+          const dx = o.x - c.x;
+          const dy = o.y - c.y;
+          if (dx * dx + dy * dy <= c.radius * c.radius) this.kill(o, 'player');
+        }
+        break;
+      case 'climate':
+        this.climate.warmth = Math.min(1, Math.max(-1, c.warmth));
+        this.climate.wetness = Math.min(1, Math.max(-1, c.wetness));
+        break;
+      case 'drought':
+        this.climate.droughtUntil = this.tick + CONFIG.climate.droughtYears * YEAR;
+        break;
+      case 'fire': {
+        if (c.x >= 0 && c.y >= 0 && c.x < n && c.y < n) this.plants.ignite(Math.floor(c.y) * n + Math.floor(c.x));
+        break;
+      }
+    }
+  }
+
+}
