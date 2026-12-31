@@ -8,10 +8,14 @@ import { DYES, type Tribe } from './tribes.ts';
 import { World, type Carcass, type DeathCause, type Hearth } from './world.ts';
 
 export const SAVE_VERSION = 1;
+/** Every island had this size once. */
+const FIRST_SIZE = 160;
 
 export interface Save {
   version: number;
   seed: number;
+  /** Side of the map; missing in worlds saved before islands came in sizes. */
+  size?: number;
   tick: number;
   births: number;
   nextId: number;
@@ -70,6 +74,7 @@ export function saveWorld(w: World): Save {
   return {
     version: SAVE_VERSION,
     seed: w.seed,
+    size: w.terrain.size,
     tick: w.tick,
     births: w.births,
     nextId: w.nextId,
@@ -96,7 +101,7 @@ export function saveWorld(w: World): Save {
 
 export function loadWorld(save: Save): World {
   if (save.version !== SAVE_VERSION) throw new Error(`Unsupported save version ${save.version}`);
-  const w = new World(save.seed, null);
+  const w = new World(save.seed, null, save.size ?? FIRST_SIZE);
   w.tick = save.tick;
   w.births = save.births;
   w.nextId = save.nextId;

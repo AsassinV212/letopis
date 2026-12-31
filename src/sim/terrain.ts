@@ -35,7 +35,7 @@ function fbm(x: number, y: number, seed: number, octaves: number): number {
 /** The island itself. Fully derived from the seed, never changes afterwards. */
 export class Terrain {
   readonly seed: number;
-  readonly size = CONFIG.world.size;
+  readonly size: number;
   readonly biome: Uint8Array;
   /** Height above sea level at tile centres; negative is water. */
   readonly height: Float32Array;
@@ -46,9 +46,10 @@ export class Terrain {
   readonly forestFrom: number;
   private seaLevel = 0;
 
-  constructor(seed: number) {
+  constructor(seed: number, size: number = CONFIG.world.size) {
     this.seed = seed;
-    const n = this.size;
+    this.size = size;
+    const n = size;
     this.biome = new Uint8Array(n * n);
     this.height = new Float32Array(n * n);
     this.moisture = new Float32Array(n * n);

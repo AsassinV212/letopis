@@ -61,7 +61,9 @@ export function think(world: World, c: Creature): void {
   let kin = 0;
   let kinX = 0;
   let kinY = 0;
-  if ((c.tribe || c.genome[Trait.Diet]! > C.dangerousDiet) && fitToMate(c)) c.rivals = countRivals(world, c);
+  /** Costly looks around are taken in turns: true once in so many ticks. */
+  const turn = (ticks: number) => (world.tick + c.id) % ticks < C.thinkEveryTicks;
+  if ((c.tribe || c.genome[Trait.Diet]! > C.dangerousDiet) && (!c.rivals || turn(C.countTicks)) && fitToMate(c)) c.rivals = countRivals(world, c);
   const ready = canMate(c);
 
   const { x: myX, y: myY, vision, species } = c;
@@ -108,12 +110,13 @@ export function think(world: World, c: Creature): void {
   c.kin = kin;
   const callRange = C.callRange * (1 + C.howl * c.meatSkill);
   if (ready && !mate) {
-    grid.near(c.x, c.y, callRange, (o) => {
-      if (o === c || !o.alive || !canMate(o)) return;
-      const dx = o.x - c.x;
-      const dy = o.y - c.y;
+    grid.near(myX, myY, callRange, (o) => {
+      // Distance first: it is the cheapest question and turns most of them down.
+      const dx = o.x - myX;
+      const dy = o.y - myY;
       const d = Math.sqrt(dx * dx + dy * dy);
-      if (d < callRange && d < mateD && compatible(c, o)) {
+      if (d >= callRange || d >= mateD || o === c || !o.alive || !canMate(o)) return;
+      if (compatible(c, o)) {
         mate = o;
         mateD = d;
       }
@@ -219,7 +222,7 @@ export function think(world: World, c: Creature): void {
   scores[Action.Explore]! += c.genome[Trait.Curiosity]! - 0.5;
   scores[Action.Herd]! += c.genome[Trait.Social]! - 0.5;
   if (c.mind) {
-    if (!c.mind.job && (world.tick + c.id) % P.planTicks === 0) findWork(world, c);
+    if (!c.mind.job && turn(P.planTicks)) findWork(world, c);
     if (friend) teach(world, c, friend);
   }
 
@@ -235,7 +238,7 @@ export function think(world: World, c: Creature): void {
 
   switch (action) {
     case Action.Graze:
-      if (c.mind && forage(world, c)) break;
+      if (c.mind && (c.mind.job?.food || turn(P.forageTicks)) && forage(world, c)) break;
       if (foodSeen > C.herbWorthwhile) aim(c, foodX, foodY);
       else if (c.memValue > C.herbWorthwhile * 1.5 && distance(c, c.memX, c.memY) > 1.5) aim(c, c.memX, c.memY);
       else {
@@ -270,7 +273,7 @@ export function think(world: World, c: Creature): void {
       break;
     }
     case Action.Explore:
-      if (c.mind && findWork(world, c)) break;
+      if (c.mind?.job && !c.mind.job.food) break;
       if (!keepWalking) wander(world, c, 14);
       break;
     case Action.Herd:

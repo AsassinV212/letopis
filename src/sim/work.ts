@@ -133,18 +133,31 @@ function lookAround(world: World, c: Creature): Map<number, number> {
   });
   const y1 = Math.min(n - 1, Math.floor(c.y + r));
   const x1 = Math.min(n - 1, Math.floor(c.x + r));
+  let woodD = Infinity;
+  let wood = -1;
   for (let y = Math.max(0, Math.floor(c.y - r)); y <= y1; y++) {
+    const dy = squared(y + 0.5 - c.y, 0);
     for (let x = Math.max(0, Math.floor(c.x - r)); x <= x1; x++) {
       const i = y * n + x;
-      const m = finds.kind[i] ? finds.at(i, tick) : plants.trees[i]! > WOODED ? Mat.Wood : -1;
-      if (m < 0) continue;
-      const d = squared(x + 0.5 - c.x, y + 0.5 - c.y);
-      if (d < r * r && d < (nearest.get(m) ?? Infinity) && !plants.burning[i] && !(isPlant(m) && taken.has(i))) {
+      const isFind = finds.kind[i]! > 0;
+      if (!isFind && plants.trees[i]! <= WOODED) continue;
+      const d = dy + squared(x + 0.5 - c.x, 0);
+      if (d >= r * r || plants.burning[i]) continue;
+      if (!isFind) {
+        if (d < woodD) {
+          woodD = d;
+          wood = i;
+        }
+        continue;
+      }
+      const m = finds.at(i, tick);
+      if (m >= 0 && d < (nearest.get(m) ?? Infinity) && !(isPlant(m) && taken.has(i))) {
         nearest.set(m, d);
         seen.set(m, i);
       }
     }
   }
+  if (wood >= 0) seen.set(Mat.Wood, wood);
   const tribe = world.tribes.get(c.tribe)!;
   for (const [m, i] of seen) {
     c.mind!.places[m] = i;

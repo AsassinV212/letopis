@@ -26,8 +26,9 @@ export const CONFIG = {
   },
 
   world: {
-    /** Side of the square map in tiles. */
-    size: 160,
+    /** Side of the square map in tiles: of a new world, and what the player may choose from. */
+    size: 224,
+    sizes: [160, 224, 288],
     /** Share of tiles above sea level. */
     landShare: 0.46,
     /** Share of land that is mountain. */
@@ -69,8 +70,11 @@ export const CONFIG = {
   },
 
   creatures: {
-    maxCount: 1600,
-    /** Diet range of each founding herd of plant eaters. */
+    /** The most creatures an island can hold, per tile of its map. */
+    maxPerTile: 0.0625,
+    /** One founding herd of plant eaters per this many tiles of the map. */
+    tilesPerHerd: 8500,
+    /** Diet ranges the founding herds take turns in. */
     founderGrazerDiets: [[0.05, 0.15], [0.15, 0.3], [0.3, 0.45]] as [number, number][],
     foundersPerHerd: 80,
     /** Hunters of one stock are spread over all herds, otherwise they would starve at once. */
@@ -79,6 +83,8 @@ export const CONFIG = {
     /** Least speed and vision of the founding hunters. */
     founderHunterSenses: [0.6, 0.8] as [number, number],
     thinkEveryTicks: 6,
+    /** How often those who are not alone count again who lives around them. */
+    countTicks: 30,
     /** A new feeding place must beat the current one by this factor. */
     targetLoyalty: 1.8,
     /** How strongly the diet gene draws towards grazing or hunting. */
@@ -189,7 +195,9 @@ export const CONFIG = {
     eatTicks: 15,
     trialPauseYears: 0.5,
     /** How often, in ticks, people think over what they need and what they could try, whatever they are doing. */
-    planTicks: 60,
+    planTicks: 30,
+    /** How often the hungry look around for something better than grass. */
+    forageTicks: 12,
     /** Hurt worse than this, people rest instead of getting on with their plans. */
     fitForWork: 0.6,
     /** Chance to make fire by rubbing wood in ordinary weather. */

@@ -30,6 +30,7 @@ interface Report {
   births: number;
   generation: number;
   known: number;
+  cap: number;
   /** Living and founding tribes. */
   tribes: [number, number];
   /** At the end: share of people on the land of their tribe, and of the whole map an average tribe remembers. */
@@ -92,7 +93,7 @@ function run(seed: number, years: number): Report {
   for (const c of world.creatures) if (!c.tribe) generation = Math.max(generation, c.generation);
   return {
     seed, years: world.year, history: world.history, deaths: world.deaths, births: world.births, generation,
-    known: world.knowledge.count / world.terrain.size ** 2, seconds: (performance.now() - started) / 1000,
+    known: world.knowledge.count / world.terrain.size ** 2, cap: world.maxCount, seconds: (performance.now() - started) / 1000,
     steps, lore, facts: minds.reduce((sum, m) => sum + Object.values(m.lore).filter((v) => v > 0).length, 0) / Math.max(1, minds.length),
     tribes: [living.length, world.tribes.size],
     society: {
@@ -107,7 +108,7 @@ function judge(r: Report, years: number) {
   const counts = r.history.map((s) => s.count);
   const first = r.history[0]!;
   const last = r.history.at(-1)!;
-  const atCap = counts.filter((c) => c >= CONFIG.creatures.maxCount * 0.95).length / counts.length;
+  const atCap = counts.filter((c) => c >= r.cap * 0.95).length / counts.length;
   // Hue is a circle, so the shift of its plain mean is meaningless and is left out.
   const shifts = TRAITS.map((name, i) => ({ name, sd: (last.means[i]! - first.means[i]!) / first.spreads[i]! })).filter((s) => s.name !== 'hue');
   const changed = shifts.filter((s) => Math.abs(s.sd) >= CRITERIA.minShift);
@@ -178,6 +179,6 @@ if (!isMainThread) {
     console.log(`${step}: in ${when.length} of ${total} worlds${when.length ? `, years ${when.join(', ')}` : ''}`);
   }
   const ok = passed >= Math.ceil(total * CRITERIA.worldsNeeded);
-  console.log(`\n${passed} of ${total} worlds pass, cap ${CONFIG.creatures.maxCount}: ${ok ? 'ACCEPTED' : 'NOT ACCEPTED'}`);
+  console.log(`\n${passed} of ${total} worlds pass, cap ${reports[0]!.cap}: ${ok ? 'ACCEPTED' : 'NOT ACCEPTED'}`);
   process.exitCode = ok ? 0 : 1;
 }

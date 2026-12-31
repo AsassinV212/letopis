@@ -6,7 +6,7 @@ export class Camera {
   scale = 6;
   width = 1;
   height = 1;
-  private readonly worldSize: number;
+  private worldSize: number;
   private flight: { x: number; y: number; scale: number } | null = null;
 
   constructor(worldSize: number) {
@@ -25,6 +25,12 @@ export class Camera {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this.clamp();
+  }
+
+  setWorld(size: number): void {
+    this.worldSize = size;
+    this.flight = null;
+    this.fit();
   }
 
   /** Shows the whole island. */

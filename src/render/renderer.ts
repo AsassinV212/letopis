@@ -66,7 +66,7 @@ export class Renderer {
     this.borders = new Borders(world);
     this.poses.clear();
     this.selectedId = 0;
-    this.camera.fit();
+    this.camera.setWorld(world.terrain.size);
   }
 
   resize(): void {

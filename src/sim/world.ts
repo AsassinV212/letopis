@@ -44,6 +44,8 @@ export interface Hearth {
 /** The whole simulation. Knows nothing about the browser. */
 export class World {
   readonly seed: number;
+  /** Nobody is born beyond this number of creatures. */
+  readonly maxCount: number;
   readonly terrain: Terrain;
   readonly plants: Plants;
   readonly climate = new Climate();
@@ -73,10 +75,11 @@ export class World {
   private pending: Command[] = [];
 
   /** With `settlers` null the world stays empty, ready to be filled from a save. */
-  constructor(seed: number, settlers: Settlers | null = P.founders) {
+  constructor(seed: number, settlers: Settlers | null = P.founders, size: number = CONFIG.world.size) {
     this.seed = seed;
     this.rng = new Rng(seed);
-    this.terrain = new Terrain(seed);
+    this.terrain = new Terrain(seed, size);
+    this.maxCount = Math.floor(size * size * C.maxPerTile);
     this.plants = new Plants(this.terrain);
     this.knowledge = new Knowledge(this.terrain.size);
     this.land = new Land(this.terrain.size);
@@ -204,7 +207,7 @@ export class World {
   }
 
   giveBirth(mother: Creature, father: Creature): void {
-    if (this.byId.size >= C.maxCount) return;
+    if (this.byId.size >= this.maxCount) return;
     const genome = breed(mother.genome, father.genome, this.rng);
     const cost = C.birthCost * maxEnergy(mother);
     const share = C.partnerCost * maxEnergy(father);
@@ -289,7 +292,8 @@ export class World {
   private placeFounders(): { x: number; y: number }[] {
     const n = this.terrain.size;
     const home = this.homes();
-    const herds = C.founderGrazerDiets.map((diet) => {
+    const herds = Array.from({ length: Math.round((n * n) / C.tilesPerHerd) }, (_, k) => {
+      const diet = C.founderGrazerDiets[k % C.founderGrazerDiets.length]!;
       const i = home[this.rng.int(home.length)]!;
       const place = { x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5 };
       this.placeStock(place.x, place.y, C.foundersPerHerd, randomStock(this.rng, diet), 9);
@@ -344,7 +348,7 @@ export class World {
 
   /** Scatters relatives around a point. Returns their species. */
   private placeStock(x: number, y: number, count: number, traits: readonly number[], spread: number, species = 0, tribe = 0): number {
-    for (let k = 0; k < count && this.byId.size < C.maxCount; k++) {
+    for (let k = 0; k < count && this.byId.size < this.maxCount; k++) {
       let px = x;
       let py = y;
       for (let t = 0; t < 8; t++) {
