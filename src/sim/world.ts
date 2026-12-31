@@ -148,7 +148,8 @@ export class World {
     act(this, c);
     const g = growth(c);
     const resting = c.action === Action.Rest;
-    c.energy -= c.basal * g * (1 + cold / c.size) * (resting ? C.restSaving : 1);
+    const fast = 1 - C.fasting * c.meatSkill * Math.max(0, 1 - c.energy / maxEnergy(c));
+    c.energy -= c.basal * g * (1 + cold / c.size) * (resting ? C.restSaving : 1) * fast;
     if (c.health < 1 && c.energy > 0) c.health = Math.min(1, c.health + C.healPerTick * (resting ? 3 : 1));
     const tile = Math.floor(c.y) * this.terrain.size + Math.floor(c.x);
     if (this.plants.burning[tile]) {

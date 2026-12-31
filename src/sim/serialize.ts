@@ -1,4 +1,4 @@
-import { embody, type Creature, type CreatureState } from './creature.ts';
+import { embody, newState, type Creature, type CreatureState } from './creature.ts';
 import type { Sample } from './history.ts';
 import type { Species } from './species.ts';
 import { World, type Carcass, type DeathCause } from './world.ts';
@@ -85,7 +85,8 @@ export function loadWorld(save: Save): World {
   w.species.nextId = save.nextSpeciesId;
   for (const s of save.species) w.species.all.set(s.id, { ...s, centre: [...s.centre] });
   for (const { genes, ...state } of save.creatures) {
-    const c = embody(state, unpackFloats(genes));
+    // Saves made before a field existed get its starting value.
+    const c = embody({ ...newState(state.id, state.x, state.y), ...state }, unpackFloats(genes));
     w.creatures.push(c);
     w.byId.set(c.id, c);
   }

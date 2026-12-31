@@ -36,6 +36,8 @@ export interface CreatureState {
   memValue: number;
   /** Kin seen at the last look around; they help when attacked. */
   kin: number;
+  /** Other meat eaters living around, counted by meat eaters that are ready to breed. */
+  rivals: number;
 }
 
 export interface Creature extends CreatureState {
@@ -89,7 +91,7 @@ export function newState(id: number, x: number, y: number): CreatureState {
     id, species: 0, parents: null, generation: 0, children: 0, kills: 0,
     x, y, hx: 1, hy: 0, energy: 0, health: 1, age: 0, lifespan: 0, pause: 0,
     action: Action.Explore, tx: 0, ty: 0, hasTarget: false, targetId: 0,
-    memX: 0, memY: 0, memValue: 0, kin: 0,
+    memX: 0, memY: 0, memValue: 0, kin: 0, rivals: 0,
   };
 }
 

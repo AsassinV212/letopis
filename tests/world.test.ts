@@ -1,7 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { CONFIG } from '../src/config.ts';
+import { canMate } from '../src/sim/behaviour.ts';
 import type { Command } from '../src/sim/commands.ts';
+import { maxEnergy } from '../src/sim/creature.ts';
 import { loadWorld, saveWorld, type Save } from '../src/sim/serialize.ts';
 import { World } from '../src/sim/world.ts';
 
@@ -38,6 +40,31 @@ test('a loaded world continues exactly like the original', () => {
   const original = advance(new World(3), 777);
   const copy = loadWorld(JSON.parse(print(original)) as Save);
   expect(print(advance(copy, YEAR))).toBe(print(advance(original, YEAR)));
+});
+
+test('saves from before a field was added still load', () => {
+  const save = JSON.parse(print(advance(new World(3), 60))) as Save;
+  for (const c of save.creatures) delete (c as Partial<typeof c>).rivals;
+  for (const c of loadWorld(save).creatures) expect(c.rivals).toBe(0);
+});
+
+test('meat eaters do not breed in a crowd, plant eaters do', () => {
+  const ready = (kind: 'hunter' | 'grazer', count: number) => {
+    const w = new World(6);
+    const p = landPoint(w);
+    w.command({ type: 'remove', ...p, radius: 500 });
+    w.command({ type: 'spawn', ...p, count, kind });
+    w.applyCommands();
+    for (const c of w.creatures) {
+      c.age = c.maturity;
+      c.energy = maxEnergy(c);
+    }
+    advance(w, CONFIG.creatures.thinkEveryTicks);
+    return w.creatures.filter((c) => canMate(c) || c.children > 0).length;
+  };
+  expect(ready('hunter', 12)).toBe(0);
+  expect(ready('hunter', 2)).toBe(2);
+  expect(ready('grazer', 12)).toBe(12);
 });
 
 test('creatures stay on land and within energy bounds', () => {

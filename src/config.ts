@@ -87,6 +87,8 @@ export const CONFIG = {
     sprint: 1.35,
     chase: 2.1,
     restSaving: 0.55,
+    /** A pure meat eater on an empty stomach saves up to this share of its basal cost. */
+    fasting: 0.8,
     /** Extra heat loss in the cold, worse for small bodies. */
     coldCost: 0.7,
     mountainSlowdown: 0.5,
@@ -117,6 +119,11 @@ export const CONFIG = {
 
     /** Partners hear each other's call from this far, in tiles, even out of sight. */
     callRange: 30,
+    /** The call of a pure meat eater carries this much further: they live far apart. */
+    howl: 1.5,
+    /** Meat eaters do not breed while more than `rivals` others live within `territory` tiles. */
+    territory: 18,
+    rivals: 2,
     matingEnergy: 0.55,
     birthCost: 0.3,
     partnerCost: 0.12,

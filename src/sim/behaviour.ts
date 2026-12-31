@@ -9,8 +9,22 @@ const C = CONFIG.creatures;
 const senses = new Float64Array(SENSE_COUNT);
 const scores = new Float64Array(ACTION_COUNT);
 
-export function canMate(c: Creature): boolean {
+function fitToMate(c: Creature): boolean {
   return c.age >= c.maturity && c.pause <= 0 && c.energy >= C.matingEnergy * maxEnergy(c);
+}
+
+export function canMate(c: Creature): boolean {
+  return fitToMate(c) && c.rivals <= C.rivals;
+}
+
+function countRivals(world: World, c: Creature): number {
+  let rivals = 0;
+  world.grid.near(c.x, c.y, C.territory, (o) => {
+    const dx = o.x - c.x;
+    const dy = o.y - c.y;
+    if (o !== c && o.alive && o.genome[Trait.Diet]! > C.dangerousDiet && dx * dx + dy * dy < C.territory * C.territory) rivals++;
+  });
+  return rivals;
 }
 
 /** Looks around, lets the brain choose an action and aims at its target. */
@@ -30,6 +44,7 @@ export function think(world: World, c: Creature): void {
   let kin = 0;
   let kinX = 0;
   let kinY = 0;
+  if (c.genome[Trait.Diet]! > C.dangerousDiet && fitToMate(c)) c.rivals = countRivals(world, c);
   const ready = canMate(c);
 
   const { x: myX, y: myY, vision, species } = c;
@@ -65,13 +80,14 @@ export function think(world: World, c: Creature): void {
     }
   });
   c.kin = kin;
+  const callRange = C.callRange * (1 + C.howl * c.meatSkill);
   if (ready && !mate) {
-    grid.near(c.x, c.y, C.callRange, (o) => {
+    grid.near(c.x, c.y, callRange, (o) => {
       if (o === c || !o.alive || !canMate(o)) return;
       const dx = o.x - c.x;
       const dy = o.y - c.y;
       const d = Math.sqrt(dx * dx + dy * dy);
-      if (d < C.callRange && d < mateD && geneticDistance(c.genome, o.genome) < CONFIG.genetics.matingDistance) {
+      if (d < callRange && d < mateD && geneticDistance(c.genome, o.genome) < CONFIG.genetics.matingDistance) {
         mate = o;
         mateD = d;
       }
@@ -163,7 +179,7 @@ export function think(world: World, c: Creature): void {
   senses[Sense.Prey] = preyNear * c.meatSkill * appetite;
   senses[Sense.Threat] = closeness(dangerD);
   senses[Sense.Kin] = Math.min(1, kin / 8) * 2 - 1;
-  senses[Sense.Mate] = mateD < C.callRange ? 1 - mateD / C.callRange : 0;
+  senses[Sense.Mate] = mateD < callRange ? 1 - mateD / callRange : 0;
   senses[Sense.Ready] = ready ? 1 : 0;
   senses[Sense.Night] = world.climate.night ? 1 : 0;
   senses[Sense.Injury] = 1 - c.health;
