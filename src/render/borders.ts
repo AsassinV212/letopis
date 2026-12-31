@@ -24,6 +24,9 @@ export class Borders {
   private readonly world: World;
   private readonly side: number;
   private list: Border[] = [];
+  /** Tribes whose outlines are still to be drawn anew, and those that are done. */
+  private waiting: Tribe[] = [];
+  private fresh: Border[] = [];
   private drawnAt = -1;
   private drawnFor = -1;
 
@@ -36,10 +39,17 @@ export class Borders {
   draw(ctx: CanvasRenderingContext2D, camera: Camera, viewer: number): void {
     const quarter = Math.floor(this.world.tick / (CONFIG.time.ticksPerYear / 4));
     if (quarter !== this.drawnAt || viewer !== this.drawnFor) {
-      this.drawnAt = quarter;
-      this.drawnFor = viewer;
-      this.trace(viewer);
+      // The quarterly change may take its time, one tribe a frame. Another pair of eyes needs its map at once.
+      const atOnce = viewer !== this.drawnFor;
+      if (atOnce || !this.waiting.length) {
+        this.drawnAt = quarter;
+        this.drawnFor = viewer;
+        this.waiting = this.visible(viewer);
+        this.fresh = [];
+      }
+      if (atOnce) while (this.waiting.length) this.trace(viewer);
     }
+    if (this.waiting.length) this.trace(viewer);
     ctx.save();
     ctx.translate(camera.toScreenX(0), camera.toScreenY(0));
     ctx.scale(camera.scale, camera.scale);
@@ -129,15 +139,18 @@ export class Borders {
     ctx.restore();
   }
 
-  private trace(viewer: number): void {
+  private visible(viewer: number): Tribe[] {
     const { tribes } = this.world;
     const eyes = tribes.get(viewer);
-    this.list = [];
-    for (const tribe of tribes.values()) {
-      if (tribe.ended || (eyes && eyes !== tribe && !eyes.met.includes(tribe.id))) continue;
-      const border = this.outline(tribe, eyes);
-      if (border) this.list.push(border);
-    }
+    return [...tribes.values()].filter((t) => !t.ended && (!eyes || eyes === t || eyes.met.includes(t.id)));
+  }
+
+  /** Draws the outline of the next tribe. When all are done, they take the place of the old ones. */
+  private trace(viewer: number): void {
+    const tribe = this.waiting.shift()!;
+    const border = this.outline(tribe, this.world.tribes.get(viewer));
+    if (border) this.fresh.push(border);
+    if (!this.waiting.length) this.list = this.fresh;
   }
 
   private outline(tribe: Tribe, eyes: Tribe | undefined): Border | null {

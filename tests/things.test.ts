@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config.ts';
 import { Action, SENSE_COUNT, Sense } from '../src/sim/brain.ts';
 import { TRAIT_COUNT, Trait } from '../src/sim/genome.ts';
-import { doubt, expects, fade, learn, recount } from '../src/sim/mind.ts';
+import { doubt, expects, fade, learn, recount, waysOf } from '../src/sim/mind.ts';
 import { loadWorld, saveWorld } from '../src/sim/serialize.ts';
 import { Act, Form, Mat, Result, Things, thing, trialKey, trialOf, weaponPower } from '../src/sim/things.ts';
 import { doWork, findWork, forage, isGone, weaponOf } from '../src/sim/work.ts';
@@ -109,6 +109,18 @@ describe('knowledge', () => {
     recount(w);
     expect(tribe.lore[key]).toBeUndefined();
     expect(w.chronicle.at(-1)).toMatchObject({ kind: 'lost', tribe: 1, trial: key });
+  });
+
+  it('people act on what they have just learned, not on doubts', () => {
+    const w = new World(5);
+    const c = w.creatures.find((o) => o.mind)!;
+    const rub = trialKey(Act.Join, thing(Mat.Wood), thing(Mat.Wood), 0);
+    const known = () => waysOf(w, c.mind!).map((way) => way.key);
+    doubt(c, rub);
+    expect(known()).not.toContain(rub);
+    learn(w, c, rub, 'found');
+    expect(known()).toContain(rub);
+    expect(waysOf(w, c.mind!).find((way) => way.key === rub)).toMatchObject({ act: Act.Join, gives: Result.Fire });
   });
 
   it('a failure is remembered for some years and never outweighs what is known', () => {

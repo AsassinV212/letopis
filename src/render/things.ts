@@ -114,6 +114,23 @@ export function drawThing(ctx: CanvasRenderingContext2D, t: number, x: number, y
   ctx.restore();
 }
 
+let glow: HTMLCanvasElement | null = null;
+
+/** Light around a fire, up to `r` pixels away. It is painted once and then stamped. */
+export function drawGlow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  if (!glow) {
+    glow = document.createElement('canvas');
+    glow.width = glow.height = 128;
+    const g = glow.getContext('2d')!;
+    const light = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    light.addColorStop(0, '#ffd58a');
+    light.addColorStop(1, 'rgba(255,190,110,0)');
+    g.fillStyle = light;
+    g.fillRect(0, 0, 128, 128);
+  }
+  ctx.drawImage(glow, x - r, y - r, r * 2, r * 2);
+}
+
 /** Logs, flames and, in a coal fire, a hotter heart. `flicker` in 0..1. */
 export function drawHearth(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, flicker: number, hot: boolean): void {
   ctx.save();

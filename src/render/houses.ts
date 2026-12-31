@@ -3,7 +3,7 @@ import type { House } from '../sim/houses.ts';
 import { INK } from './palette.ts';
 
 const WALL = '#a67c4d';
-const ROOF = '#c9a25c';
+export const ROOF = '#c9a25c';
 
 /** A log house with a gable roof, or as much of it as there are logs. (x, y) is the middle of its foot, `s` its width in pixels. */
 export function drawHouse(ctx: CanvasRenderingContext2D, h: House, dye: string, x: number, y: number, s: number): void {

@@ -180,11 +180,11 @@ export function notePlace(world: World, tribe: Tribe, material: number, tile: nu
 
 /** Called four times a year: doubts fade, so what failed once is tried again some day. */
 export function fade(m: Mind): void {
-  for (const k of Object.keys(m.lore)) {
-    const key = Number(k);
-    if (m.lore[key]! > 0) continue;
-    m.lore[key]! *= P.doubtMemory;
-    if (m.lore[key]! > -P.forgotten) delete m.lore[key];
+  const { lore } = m as { lore: Record<string, number> };
+  for (const key in lore) {
+    if (lore[key]! > 0) continue;
+    lore[key]! *= P.doubtMemory;
+    if (lore[key]! > -P.forgotten) delete lore[key];
   }
 }
 
@@ -194,10 +194,7 @@ export function recount(world: World): void {
   for (const c of world.creatures) {
     if (!c.mind || !c.alive) continue;
     const { lore } = world.tribes.get(c.tribe)!;
-    for (const k of Object.keys(c.mind.lore)) {
-      const key = Number(k);
-      if (c.mind.lore[key]! > 0) lore[key] = (lore[key] ?? 0) + 1;
-    }
+    for (const { key } of waysOf(world, c.mind)) lore[key] = (lore[key] ?? 0) + 1;
   }
   for (const t of world.tribes.values()) {
     for (const k of Object.keys(t.lore)) {

@@ -20,6 +20,8 @@ const STEP_BUDGET_MS = 12;
 /** A frame of 60 a second, less what the browser needs for itself: steps get what drawing leaves of it. */
 const FRAME_MS = 15.5;
 const LEAST_BUDGET_MS = 5;
+/** So many seconds of the world may be caught up after a hitch. */
+const CATCH_UP = 0.15;
 const AUTOSAVE_MS = 60_000;
 
 type Tab = 'world' | 'creature' | 'tribes' | 'god' | 'saves';
@@ -103,13 +105,16 @@ export class Game {
     this.debt += dt * CONFIG.time.ticksPerSecond * this.speed;
     const started = performance.now();
     const budget = Math.max(LEAST_BUDGET_MS, Math.min(STEP_BUDGET_MS, FRAME_MS - this.drawing));
-    while (this.debt >= 1) {
+    for (let steps = 1; this.debt >= 1; steps++) {
       this.world.step();
       this.debt--;
-      if (performance.now() - started > budget) break;
+      // Stop when the next step, taking as long as these did, would not fit any more.
+      if ((performance.now() - started) * (1 + 1 / steps) > budget) break;
     }
-    this.lagging = this.debt > 3;
-    if (this.lagging) this.debt = 0;
+    // After a hitch the world catches up, but it does not run after more than it can ever do.
+    const most = Math.max(3, CATCH_UP * CONFIG.time.ticksPerSecond * this.speed);
+    this.lagging = this.debt > most;
+    if (this.lagging) this.debt = most;
 
     if (this.following) {
       const c = this.world.byId.get(this.renderer.selectedId);
