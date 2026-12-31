@@ -1,8 +1,10 @@
+import { CONFIG } from '../config.ts';
 import { embody, newState, type Creature, type CreatureState } from './creature.ts';
 import type { Sample } from './history.ts';
 import { copyMind, newMind, type Entry } from './mind.ts';
 import type { Species } from './species.ts';
-import type { Tribe } from './tribes.ts';
+import { Knowledge } from './knowledge.ts';
+import { DYES, type Tribe } from './tribes.ts';
 import { World, type Carcass, type DeathCause, type Hearth } from './world.ts';
 
 export const SAVE_VERSION = 1;
@@ -21,7 +23,9 @@ export interface Save {
   carcasses: Carcass[];
   species: Species[];
   /** Missing in worlds saved before people appeared. */
-  tribes?: Tribe[];
+  tribes?: (Omit<Tribe, 'map'> & { chart?: string })[];
+  /** Missing in worlds saved before tribes had land of their own. */
+  land?: { owner: string; hold: string };
   /** Missing in worlds saved before things and discoveries appeared. */
   chronicle?: Entry[];
   hearths?: Hearth[];
@@ -34,7 +38,7 @@ export interface Save {
   fires: number[];
 }
 
-function pack(a: Float32Array | Uint8Array): string {
+function pack(a: Float32Array | Uint16Array | Uint8Array): string {
   const bytes = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
   let text = '';
   for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -47,6 +51,10 @@ function unpack(text: string): Uint8Array<ArrayBuffer> {
 
 function unpackFloats(text: string): Float32Array {
   return new Float32Array(unpack(text).buffer);
+}
+
+function tribeState({ map, ...t }: Tribe): Omit<Tribe, 'map'> & { chart: string } {
+  return { ...t, lore: { ...t.lore }, places: { ...t.places }, home: t.home && { ...t.home }, met: [...t.met], chart: pack(map.known) };
 }
 
 function stateOf(c: Creature): CreatureState & { genes: string } {
@@ -72,7 +80,8 @@ export function saveWorld(w: World): Save {
     creatures: w.creatures.map(stateOf),
     carcasses: w.carcasses.map((k) => ({ ...k })),
     species: [...w.species.all.values()].map((s) => ({ ...s, centre: [...s.centre] })),
-    tribes: [...w.tribes.values()].map((t) => ({ ...t, lore: { ...t.lore } })),
+    tribes: [...w.tribes.values()].map(tribeState),
+    land: { owner: pack(w.land.owner), hold: pack(w.land.hold) },
     chronicle: w.chronicle.map((e) => ({ ...e })),
     hearths: w.hearths.map((h) => ({ ...h })),
     picked: [...w.finds.bare],
@@ -96,7 +105,6 @@ export function loadWorld(save: Save): World {
   Object.assign(w.deaths, save.deaths);
   w.species.nextId = save.nextSpeciesId;
   for (const s of save.species) w.species.all.set(s.id, { ...s, centre: [...s.centre] });
-  for (const t of save.tribes ?? []) w.tribes.set(t.id, { ...t, lore: { ...t.lore } });
   w.chronicle = (save.chronicle ?? []).map((e) => ({ ...e }));
   w.hearths = (save.hearths ?? []).map((h) => ({ ...h }));
   for (const [tile, until] of save.picked ?? []) w.finds.bare.set(tile, until);
@@ -110,6 +118,21 @@ export function loadWorld(save: Save): World {
   w.carcasses = save.carcasses.map((k) => ({ ...k }));
   w.history.push(...save.history);
   w.knowledge.load(unpack(save.known));
+  if (save.land) {
+    w.land.owner.set(new Uint16Array(unpack(save.land.owner).buffer));
+    w.land.hold.set(unpackFloats(save.land.hold));
+  }
+  for (const t of save.tribes ?? []) {
+    const memory = CONFIG.people.mapYears * 4;
+    const map = new Knowledge(t.ended ? 0 : w.terrain.size, memory);
+    // Before tribes had maps of their own they shared the common one.
+    map.load(t.chart === undefined ? w.knowledge.known.map((k) => k * memory) : unpack(t.chart));
+    const others = save.tribes!.map((o) => o.id).filter((id) => id !== t.id);
+    w.tribes.set(t.id, {
+      id: t.id, name: t.name, bornTick: t.bornTick, ended: t.ended ?? 0, parent: t.parent ?? 0, dye: t.dye ?? (t.id - 1) % DYES, count: t.count,
+      lore: { ...t.lore }, map, places: { ...t.places }, home: t.home ? { ...t.home } : null, met: [...(t.met ?? others)],
+    });
+  }
   w.plants.herbs.set(unpackFloats(save.herbs));
   w.plants.trees.set(unpackFloats(save.trees));
   w.plants.burning.set(unpack(save.burning));

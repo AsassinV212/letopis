@@ -8,7 +8,7 @@ import { CreaturePanel } from '../ui/creaturePanel.ts';
 import { button, plural, setText } from '../ui/dom.ts';
 import { GodPanel } from '../ui/godPanel.ts';
 import type { Settlers } from '../sim/tribes.ts';
-import { LorePanel } from '../ui/lorePanel.ts';
+import { TribesPanel } from '../ui/tribesPanel.ts';
 import { SavesPanel } from '../ui/savesPanel.ts';
 import { WorldPanel } from '../ui/worldPanel.ts';
 import { attachInput } from './input.ts';
@@ -19,7 +19,7 @@ const SEASONS = ['весна', 'лето', 'осень', 'зима'];
 const STEP_BUDGET_MS = 12;
 const AUTOSAVE_MS = 60_000;
 
-type Tab = 'world' | 'creature' | 'lore' | 'god' | 'saves';
+type Tab = 'world' | 'creature' | 'tribes' | 'god' | 'saves';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -38,9 +38,13 @@ export class Game {
   private readonly side = $('side');
   private readonly tabs = new Map<Tab, { button: HTMLButtonElement; root: HTMLElement }>();
   private readonly speedButtons = new Map<number, HTMLButtonElement>();
-  private readonly worldPanel = new WorldPanel((id) => this.showOne((c) => c.species === id), (id) => this.showOne((c) => c.tribe === id));
+  private readonly worldPanel = new WorldPanel((id) => this.showOne((c) => c.species === id));
   private readonly creaturePanel = new CreaturePanel((id) => this.select(id, true), () => this.setFollowing(!this.following));
-  private readonly lore = new LorePanel((id) => this.select(id, true));
+  private readonly tribes = new TribesPanel({
+    look: (id) => this.lookAs(id),
+    goTo: (x, y) => this.renderer.camera.flyTo(x, y, Math.max(14, this.renderer.camera.scale)),
+    person: (id) => this.select(id, true),
+  });
   private readonly god: GodPanel;
   private readonly saves: SavesPanel;
 
@@ -69,6 +73,7 @@ export class Game {
     this.renderer = new Renderer(canvas, world);
     this.afterWorldChange();
 
+    $('eyes-off').addEventListener('click', () => this.lookAs(0));
     attachInput(canvas, this.renderer.camera, { tap: (x, y) => this.tap(x, y) });
     canvas.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'mouse') this.moveBrush(e.offsetX, e.offsetY);
@@ -105,8 +110,13 @@ export class Game {
       if (c && this.renderer.isSeen(c)) this.renderer.camera.flyTo(c.x, c.y);
       else {
         this.setFollowing(false);
-        if (c) this.notify('Животное ушло туда, где люди ещё не были');
+        if (c) this.notify(this.renderer.viewedTribe ? 'Племя больше не видит, кто это' : 'Животное ушло туда, где люди ещё не были');
       }
+    }
+    const viewed = this.world.tribes.get(this.renderer.viewedTribe);
+    if (viewed?.ended) {
+      this.notify(`Племени ${viewed.name} больше нет`);
+      this.lookAs(0);
     }
     this.renderer.draw(dt, this.speed);
     if (now - this.lastPanel > (this.tab === 'creature' ? 100 : 500)) {
@@ -130,7 +140,7 @@ export class Game {
     if (this.side.classList.contains('closed')) return;
     if (this.tab === 'world') this.worldPanel.update(w);
     if (this.tab === 'creature') this.creaturePanel.update(w);
-    if (this.tab === 'lore') this.lore.update(w);
+    if (this.tab === 'tribes') this.tribes.update(w, this.renderer.viewedTribe);
     if (this.tab === 'god') this.god.update(w);
   }
 
@@ -138,7 +148,7 @@ export class Game {
     const items: [Tab, string, HTMLElement][] = [
       ['world', 'Мир', this.worldPanel.root],
       ['creature', 'Существо', this.creaturePanel.root],
-      ['lore', 'Открытия', this.lore.root],
+      ['tribes', 'Племена', this.tribes.root],
       ['god', 'Бог', this.god.root],
       ['saves', 'Миры', this.saves.root],
     ];
@@ -231,6 +241,21 @@ export class Game {
     else this.notify('На разведанной земле никого из них нет');
   }
 
+  /** Shows the island through the eyes of a tribe, 0 for the whole map of the chronicler. */
+  private lookAs(tribe: number): void {
+    this.renderer.lookAs(tribe);
+    const c = this.world.byId.get(this.renderer.selectedId);
+    if (c && !this.renderer.isSeen(c)) this.select(0, false);
+    this.showViewer();
+    this.lastPanel = 0;
+  }
+
+  private showViewer(): void {
+    const tribe = this.world.tribes.get(this.renderer.viewedTribe);
+    $('eyes').hidden = !tribe;
+    if (tribe) setText($('eyes-name'), `Глазами племени ${tribe.name}`);
+  }
+
   private setFollowing(on: boolean): void {
     this.following = on;
     this.creaturePanel.follow.setAttribute('aria-pressed', String(on));
@@ -275,6 +300,7 @@ export class Game {
     this.lastSave = performance.now();
     this.saves.setSeed(this.world.seed);
     this.god.sync(this.world);
+    this.showViewer();
     this.lastPanel = 0;
   }
 

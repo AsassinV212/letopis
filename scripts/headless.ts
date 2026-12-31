@@ -32,9 +32,11 @@ interface Report {
   known: number;
   /** Living and founding tribes. */
   tribes: [number, number];
+  /** At the end: share of people on the land of their tribe, and of the whole map an average tribe remembers. */
+  society: { atHome: number; remembers: number };
   /** Step of development -> year in which the first tribe reached it. */
   steps: Record<string, number>;
-  /** How often tribes discovered, adopted and lost a piece of knowledge. */
+  /** How often tribes discovered, adopted and lost a piece of knowledge, split, united, met and died out. */
   lore: Record<Entry['kind'], number>;
   /** What the average living person knows. */
   facts: number;
@@ -66,7 +68,7 @@ function run(seed: number, years: number): Report {
   const world = new World(seed);
   const end = years * CONFIG.time.ticksPerYear;
   const steps: Record<string, number> = {};
-  const lore = { found: 0, heard: 0, lost: 0 };
+  const lore = { found: 0, heard: 0, lost: 0, split: 0, joined: 0, met: 0, gone: 0 };
   while (world.tick < end && world.creatures.length > 0) {
     world.step();
     // Entries are made during the step that has just ended or right after its tick was counted.
@@ -84,6 +86,8 @@ function run(seed: number, years: number): Report {
     const known = Object.keys(m.lore).map(Number).filter((k) => m.lore[k]! > 0);
     for (const step of new Set(known.map((k) => stepOf(world, k)))) if (step) keepers[step] = (keepers[step] ?? 0) + 1;
   }
+  const people = world.creatures.filter((c) => c.tribe);
+  const living = [...world.tribes.values()].filter((t) => t.count > 0);
   const having = (test: (t: number) => boolean) => minds.filter((m) => m.bag.some(test)).length;
   let generation = 0;
   for (const c of world.creatures) if (!c.tribe) generation = Math.max(generation, c.generation);
@@ -91,7 +95,11 @@ function run(seed: number, years: number): Report {
     seed, years: world.year, history: world.history, deaths: world.deaths, births: world.births, generation,
     known: world.knowledge.count / world.terrain.size ** 2, seconds: (performance.now() - started) / 1000,
     steps, lore, facts: minds.reduce((sum, m) => sum + Object.values(m.lore).filter((v) => v > 0).length, 0) / Math.max(1, minds.length),
-    tribes: [[...world.tribes.values()].filter((t) => t.count > 0).length, world.tribes.size],
+    tribes: [living.length, world.tribes.size],
+    society: {
+      atHome: people.filter((c) => world.land.ownerAt(c.x, c.y) === c.tribe).length / Math.max(1, people.length),
+      remembers: living.reduce((sum, t) => sum + t.map.count / world.knowledge.count, 0) / Math.max(1, living.length),
+    },
     keepers, inUse: { spears: having((t) => formOf(t) === Form.Hafted), iron: having((t) => materialOf(t) === Mat.Iron), hearths: world.hearths.length },
   };
 }
@@ -153,6 +161,8 @@ if (!isMainThread) {
     );
     const people = r.history.map((s) => s.people ?? 0);
     console.log(`   people end ${people.at(-1)}, min ${Math.min(...people)}, max ${Math.max(...people)} | tribes ${r.tribes[0]} of ${r.tribes[1]}`);
+    const { split, joined, gone, met } = r.lore;
+    console.log(`   tribes: split ${split}, united ${joined}, died out ${gone}, met ${met} | on own land ${(r.society.atHome * 100).toFixed(0)}%, a tribe remembers ${(r.society.remembers * 100).toFixed(0)}% of the map`);
     console.log(`   first years: ${Object.entries(r.steps).map(([k, v]) => `${k} ${v}`).join(', ')} | found ${r.lore.found}, heard ${r.lore.heard}, lost ${r.lore.lost} | ${r.facts.toFixed(1)} facts per person`);
     const { spears, iron, hearths } = r.inUse;
     console.log(`   at the end: known to ${STEPS.map((k) => `${k} ${r.keepers[k] ?? 0}`).join(', ')} | people with a spear ${spears}, with iron ${iron}, hearths ${hearths}`);

@@ -15,7 +15,9 @@ import { Rng } from './rng.ts';
 import { SpeciesBook } from './species.ts';
 import { Biome, Terrain } from './terrain.ts';
 import { Things } from './things.ts';
-import { settle, tribeName, type Settlers, type Tribe } from './tribes.ts';
+import { regroup } from './society.ts';
+import { Land } from './territory.ts';
+import { makeTribe, settle, type Settlers, type Tribe } from './tribes.ts';
 
 const C = CONFIG.creatures;
 const P = CONFIG.people;
@@ -45,7 +47,9 @@ export class World {
   readonly terrain: Terrain;
   readonly plants: Plants;
   readonly climate = new Climate();
+  /** The map of the chronicler: everything any tribe has ever charted. */
   readonly knowledge: Knowledge;
+  readonly land: Land;
   readonly things: Things;
   readonly finds: Finds;
   /** What the tribes discovered and forgot, oldest first. */
@@ -75,6 +79,7 @@ export class World {
     this.terrain = new Terrain(seed);
     this.plants = new Plants(this.terrain);
     this.knowledge = new Knowledge(this.terrain.size);
+    this.land = new Land(this.terrain.size);
     this.species = new SpeciesBook(seed);
     this.things = new Things(seed);
     this.finds = new Finds(this.terrain, seed);
@@ -136,7 +141,10 @@ export class World {
 
   note(entry: Entry): void {
     this.chronicle.push(entry);
-    if (this.chronicle.length > CONFIG.history.maxEntries) this.chronicle.shift();
+    if (this.chronicle.length <= CONFIG.history.maxEntries) return;
+    // What concerned a single tribe is forgotten before the great events of the island.
+    const minor = this.chronicle.findIndex((e) => e.wide === false);
+    this.chronicle.splice(Math.max(0, minor), 1);
   }
 
   lightHearth(x: number, y: number): void {
@@ -147,7 +155,31 @@ export class World {
   private remember(): void {
     this.finds.forgetOld(this.tick);
     for (const c of this.creatures) if (c.mind) fade(c.mind);
+    regroup(this);
+    this.land.fade();
     recount(this);
+  }
+
+  newTribe(parent: Tribe | null): Tribe {
+    return makeTribe(this.tribes, this.seed, this.tick, this.terrain.size, parent);
+  }
+
+  /** The place a tribe calls home: dry land where its people have lately spent most of their time. */
+  homeOf(tribe: number): { x: number; y: number } | null {
+    const p = this.land.heart(tribe);
+    if (!p || this.terrain.isLand(p.x, p.y)) return p;
+    const half = P.landCell / 2;
+    for (let y = p.y - half + 0.5; y < p.y + half; y++) {
+      for (let x = p.x - half + 0.5; x < p.x + half; x++) if (this.terrain.isLand(x, y)) return { x, y };
+    }
+    return null;
+  }
+
+  /** What a person sees goes on the map of the tribe, and the chronicler copies it. */
+  private chart(c: Creature): void {
+    const reach = c.vision * P.mapping;
+    this.tribes.get(c.tribe)!.map.reveal(c.x, c.y, reach);
+    this.knowledge.reveal(c.x, c.y, reach);
   }
 
   private warmed(c: Creature): boolean {
@@ -201,7 +233,10 @@ export class World {
     if ((this.tick + c.id) % C.thinkEveryTicks === 0) {
       if (c.mind) c.mind.warm = this.warmed(c);
       think(this, c);
-      if (c.tribe) this.knowledge.reveal(c.x, c.y, c.vision * P.mapping);
+      if (c.tribe) {
+        this.chart(c);
+        this.land.visit(c.x, c.y, c.tribe);
+      }
     }
     act(this, c);
     if (!c.alive) return;
@@ -300,12 +335,11 @@ export class World {
   }
 
   private foundTribe(x: number, y: number, size: number): void {
-    const id = this.tribes.size + 1;
-    this.tribes.set(id, { id, name: tribeName(id, this.seed), bornTick: this.tick, count: 0, lore: {} });
+    const { id } = this.newTribe(null);
     const traits = P.traits.map(([low, high]) => this.rng.range(low, high));
     const from = this.newborn.length;
     this.placeStock(x, y, size, traits, 3, 0, id);
-    for (const c of this.newborn.slice(from)) this.knowledge.reveal(c.x, c.y, c.vision * P.mapping);
+    for (const c of this.newborn.slice(from)) this.chart(c);
   }
 
   /** Scatters relatives around a point. Returns their species. */

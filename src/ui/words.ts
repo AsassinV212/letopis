@@ -29,6 +29,16 @@ export function capital(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** Names of tribes are plurals in -ы or -и: от Орюров. */
+export function from(name: string): string {
+  return `от ${name.slice(0, -1)}ов`;
+}
+
+/** С Орюрами. */
+export function withThem(name: string): string {
+  return `с ${name.slice(0, -1)}ами`;
+}
+
 /** What is known, in one line. */
 export function factText(world: World, key: number): string {
   const trial = trialOf(key);

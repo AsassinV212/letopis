@@ -279,7 +279,7 @@ export function think(world: World, c: Creature): void {
         const hy = kinY / kin;
         if (distance(c, hx, hy) > 1.5) aim(c, hx, hy);
         else c.hasTarget = false;
-      } else if (!keepWalking) wander(world, c, 8);
+      } else if (!keepWalking && !goHome(world, c)) wander(world, c, 8);
       break;
   }
 }
@@ -304,16 +304,29 @@ function aim(c: Creature, x: number, y: number): void {
   c.hasTarget = true;
 }
 
-/** Picks a far point on land; the blank parts of the map attract curious people. */
+/** Who misses their own people goes where they usually are, unless it is crowded there. */
+function goHome(world: World, c: Creature): boolean {
+  const home = world.tribes.get(c.tribe)?.home;
+  if (!home || c.rivals > P.crowd || distance(c, home.x, home.y) < 4 || !clearPath(world, c, home.x, home.y)) return false;
+  aim(c, home.x, home.y);
+  return true;
+}
+
+/** Picks a far point on land; the blank parts of their map attract curious people, the land of others does not. */
 function wander(world: World, c: Creature, reach: number): void {
-  const { rng, terrain, knowledge } = world;
+  const { rng, terrain, land } = world;
+  const known = world.tribes.get(c.tribe)?.map.known;
   let best = -Infinity;
   for (let k = 0; k < 4; k++) {
     const x = c.x + rng.range(-reach, reach) + c.hx * reach * 0.5;
     const y = c.y + rng.range(-reach, reach) + c.hy * reach * 0.5;
     if (!terrain.isLand(x, y)) continue;
-    const unknown = !c.tribe || knowledge.known[Math.floor(y) * terrain.size + Math.floor(x)] ? 0 : 1;
-    const score = unknown * c.genome[Trait.Curiosity]! * 2 + rng.next();
+    let score = rng.next();
+    if (known) {
+      if (!known[Math.floor(y) * terrain.size + Math.floor(x)]) score += c.genome[Trait.Curiosity]! * 2;
+      const owner = land.ownerAt(x, y);
+      if (owner && owner !== c.tribe) score -= P.respect;
+    }
     if (score > best) {
       best = score;
       aim(c, x, y);
@@ -338,7 +351,7 @@ export function act(world: World, c: Creature): void {
     aim(c, x, y);
     if (isGone(world, c, c.mind.job) || !walk(world, c, x, y, 1) || world.tick > c.mind.job.until) {
       c.hasTarget = false;
-      giveUp(c.mind);
+      giveUp(world, c);
     }
     return;
   }

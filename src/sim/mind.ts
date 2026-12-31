@@ -1,7 +1,9 @@
 import { CONFIG } from '../config.ts';
 import type { Creature } from './creature.ts';
 import { Trait } from './genome.ts';
+import { meet, tellOf } from './society.ts';
 import { Act, Result, trialKey, trialOf, type ActId } from './things.ts';
+import type { Tribe } from './tribes.ts';
 import type { World } from './world.ts';
 
 const P = CONFIG.people;
@@ -37,11 +39,14 @@ export interface Mind {
   rest: number;
   /** A hearth is close by. */
   warm: boolean;
+  /** Quarters of a year spent away from the rest of the tribe; time at home makes up for it. */
+  away: number;
 }
 
-export type EventKind = 'found' | 'heard' | 'lost';
+/** What happens to knowledge, and what happens to tribes. */
+export type EventKind = 'found' | 'heard' | 'lost' | 'split' | 'joined' | 'met' | 'gone';
 
-/** A line of the chronicle: a tribe discovered, adopted or forgot something. */
+/** A line of the chronicle. `trial` means something only for the first three kinds. */
 export interface Entry {
   tick: number;
   kind: EventKind;
@@ -49,15 +54,19 @@ export interface Entry {
   trial: number;
   /** Who did it, 0 when nobody in particular. */
   person: number;
+  /** The other tribe: the one split from, joined or met. */
+  other?: number;
+  /** Nobody else on the island knew it before, or nobody knows it any more. */
+  wide?: boolean;
 }
 
 export function newMind(): Mind {
-  return { bag: [], lore: {}, places: {}, job: null, rest: 0, warm: false };
+  return { bag: [], lore: {}, places: {}, job: null, rest: 0, warm: false, away: 0 };
 }
 
 export function copyMind(m: Mind): Mind {
   return {
-    bag: [...m.bag], lore: { ...m.lore }, places: { ...m.places }, rest: m.rest, warm: m.warm,
+    bag: [...m.bag], lore: { ...m.lore }, places: { ...m.places }, rest: m.rest, warm: m.warm, away: m.away ?? 0,
     job: m.job && { ...m.job, take: m.job.take && { ...m.job.take } },
   };
 }
@@ -83,8 +92,14 @@ export function learn(world: World, c: Creature, key: number, kind: 'found' | 'h
   c.mind!.lore[key] = 1;
   const tribe = world.tribes.get(c.tribe)!;
   if (tribe.lore[key]) return;
+  const wide = !isKnown(world, key);
   tribe.lore[key] = 1;
-  world.note({ tick: world.tick, kind, tribe: c.tribe, trial: key, person: c.id });
+  world.note({ tick: world.tick, kind, tribe: c.tribe, trial: key, person: c.id, wide });
+}
+
+function isKnown(world: World, key: number): boolean {
+  for (const t of world.tribes.values()) if (t.lore[key]) return true;
+  return false;
 }
 
 /** Remembers that nothing came of it. One failure does not shake what someone has seen work. */
@@ -111,8 +126,29 @@ export function teach(world: World, c: Creature, pupil: Creature): void {
   if (world.rng.next() >= chance) return;
   const known: number[] = [];
   for (const key in c.mind!.lore) if (c.mind!.lore[key]! > 0) known.push(Number(key));
+  if (c.tribe !== pupil.tribe) describe(world, world.tribes.get(c.tribe)!, world.tribes.get(pupil.tribe)!);
   if (known.length === 0) return;
   learn(world, pupil, known[world.rng.int(known.length)]!, 'heard');
+}
+
+/** Strangers tell each other where on the island to find something, and what the land looks like there. */
+function describe(world: World, from: Tribe, to: Tribe): void {
+  meet(world, from, to);
+  const materials = Object.keys(from.places).map(Number);
+  if (materials.length === 0) return;
+  const m = materials[world.rng.int(materials.length)]!;
+  const tile = from.places[m]!;
+  tellOf(world, from, to, tile);
+  notePlace(world, to, m, tile);
+}
+
+/** Marks a find on the map of the tribe unless one closer to home is marked already. */
+export function notePlace(world: World, tribe: Tribe, material: number, tile: number): void {
+  const old = tribe.places[material];
+  if (old === tile) return;
+  const n = world.terrain.size;
+  const far = (i: number) => (tribe.home ? ((i % n) + 0.5 - tribe.home.x) ** 2 + (Math.floor(i / n) + 0.5 - tribe.home.y) ** 2 : 0);
+  if (old === undefined || far(tile) < far(old)) tribe.places[material] = tile;
 }
 
 /** Called four times a year: doubts fade, so what failed once is tried again some day. */
@@ -141,7 +177,7 @@ export function recount(world: World): void {
       const key = Number(k);
       if (t.lore[key]) continue;
       delete t.lore[key];
-      if (t.count > 0) world.note({ tick: world.tick, kind: 'lost', tribe: t.id, trial: key, person: 0 });
+      if (t.count > 0) world.note({ tick: world.tick, kind: 'lost', tribe: t.id, trial: key, person: 0, wide: !isKnown(world, key) });
     }
   }
 }

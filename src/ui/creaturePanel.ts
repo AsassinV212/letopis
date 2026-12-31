@@ -1,7 +1,7 @@
 import { CONFIG } from '../config.ts';
 import { drawSketch, type Pose } from '../render/creatures.ts';
 import { PAPER } from '../render/palette.ts';
-import { drawPersonSketch } from '../render/people.ts';
+import { cloak, drawPersonSketch } from '../render/people.ts';
 import { drawThing } from '../render/things.ts';
 import { Action } from '../sim/brain.ts';
 import { maxEnergy, type Creature } from '../sim/creature.ts';
@@ -99,7 +99,7 @@ export class CreaturePanel {
     for (const g of this.genes) g.view.set(c.genome[g.trait]!);
     this.showMind(world, c);
     this.showParents(world, c);
-    this.paint(c);
+    this.paint(c, tribe ? cloak(tribe.dye) : '');
   }
 
   private showMind(world: World, c: Creature): void {
@@ -124,7 +124,7 @@ export class CreaturePanel {
     this.parents.replaceChildren(...alive.map((id) => button(c.tribe ? `Родитель: ${personName(id, world.seed)}` : `Родитель № ${id}`, () => this.onSelect(id))));
   }
 
-  private paint(c: Creature): void {
+  private paint(c: Creature, dye: string): void {
     const dpr = Math.min(2, devicePixelRatio || 1);
     const w = this.portrait.clientWidth;
     const h = this.portrait.clientHeight;
@@ -136,7 +136,7 @@ export class CreaturePanel {
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, w, h);
     const pose: Pose = { x: 0, y: 0, face: 1, stride: performance.now() / 160, moving: c.alive && c.hasTarget ? 1 : 0, seen: 0 };
-    if (c.tribe) drawPersonSketch(ctx, c, pose, w * 0.5, h * 0.5, h * 0.88);
+    if (c.tribe) drawPersonSketch(ctx, c, dye, pose, w * 0.5, h * 0.5, h * 0.88);
     else drawSketch(ctx, c, pose, w * 0.47, h * 0.5, Math.min(w * 0.42, h * (0.62 + 0.25 * c.genome[Trait.Size]!)));
   }
 }

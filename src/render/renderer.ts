@@ -3,17 +3,21 @@ import { hash2 } from '../sim/rng.ts';
 import type { Creature } from '../sim/creature.ts';
 import { thing } from '../sim/things.ts';
 import type { World } from '../sim/world.ts';
+import type { Knowledge } from '../sim/knowledge.ts';
+import { Borders } from './borders.ts';
 import { Camera } from './camera.ts';
 import { bodyLength, drawFigure, drawSketch, type Pose } from './creatures.ts';
 import { MapLayer } from './mapLayer.ts';
 import { INK } from './palette.ts';
-import { drawPersonFigure, drawPersonSketch } from './people.ts';
+import { cloak, drawPersonFigure, drawPersonSketch } from './people.ts';
 import { Parchment } from './parchment.ts';
 import { drawHearth, drawThing } from './things.ts';
 
 const SKETCH_FROM = 20;
 /** Pixels per tile from which things on the ground are drawn. */
 const FINDS_FROM = 11;
+/** Seconds it takes one map to give way to another. */
+const TURN = 0.35;
 
 /** Circle under the pointer while a god-mode tool is chosen. */
 export interface Brush {
@@ -32,6 +36,12 @@ export class Renderer {
   private readonly poses = new Map<number, Pose>();
   private world: World;
   private map: MapLayer;
+  private borders: Borders;
+  /** Tribe through whose eyes the island is shown, 0 for the chronicler who knows everything. */
+  private viewer = 0;
+  private watchers: Creature[] = [];
+  /** The map shown before, while it fades out. */
+  private former: { map: MapLayer; left: number } | null = null;
   private dpr = 1;
   private frame = 0;
   private darkness = 0;
@@ -42,13 +52,18 @@ export class Renderer {
     this.camera = new Camera(world.terrain.size);
     this.world = world;
     this.map = this.makeMap();
+    this.borders = new Borders(world);
     this.resize();
     this.camera.fit();
   }
 
   setWorld(world: World): void {
     this.world = world;
+    this.viewer = 0;
+    this.former = null;
+    this.watchers = [];
     this.map = this.makeMap();
+    this.borders = new Borders(world);
     this.poses.clear();
     this.selectedId = 0;
     this.camera.fit();
@@ -78,10 +93,32 @@ export class Renderer {
     return best;
   }
 
-  /** Only what stands on charted land is on the map. */
+  get viewedTribe(): number {
+    return this.viewer;
+  }
+
+  /** Shows the island as a tribe knows it, or with 0 as the chronicler does. */
+  lookAs(tribe: number): void {
+    if (tribe === this.viewer) return;
+    this.viewer = tribe;
+    this.former = { map: this.map, left: TURN };
+    this.map = this.makeMap(this.map);
+    this.gatherWatchers();
+  }
+
+  private get chart(): Knowledge {
+    return this.world.tribes.get(this.viewer)?.map ?? this.world.knowledge;
+  }
+
+  /** Living things and fires are on the map only on charted land, and a tribe has to have them in sight. */
   isSeen(o: { x: number; y: number }): boolean {
-    const { knowledge, terrain } = this.world;
-    return knowledge.known[Math.floor(o.y) * terrain.size + Math.floor(o.x)] === 1;
+    if (!this.chart.known[Math.floor(o.y) * this.world.terrain.size + Math.floor(o.x)]) return false;
+    if (!this.viewer) return true;
+    return this.watchers.some((w) => (w.x - o.x) ** 2 + (w.y - o.y) ** 2 <= w.vision ** 2);
+  }
+
+  private gatherWatchers(): void {
+    this.watchers = this.viewer ? this.world.creatures.filter((c) => c.tribe === this.viewer) : [];
   }
 
   /** `dt` in real seconds, `speed` is the time multiplier (0 when paused). */
@@ -91,20 +128,37 @@ export class Renderer {
     camera.update(dt);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.parchment.draw(ctx, camera);
-    this.map.draw(ctx, camera, this.dpr, 7);
+    this.gatherWatchers();
+    this.drawMap(dt);
+    this.borders.draw(ctx, camera, this.viewer);
     this.drawFinds();
+    this.drawNotes();
     this.drawCarcasses();
     this.drawHearths();
     this.drawCreatures(dt, speed);
     this.drawFires();
+    this.borders.drawNames(ctx, camera);
     this.drawNight(dt, speed);
     this.drawGlow();
     this.drawBrush();
   }
 
-  private makeMap(): MapLayer {
-    const w = this.world;
-    return new MapLayer({ terrain: w.terrain, known: w.knowledge.known, trees: w.plants.trees, herbs: w.plants.herbs });
+  private makeMap(former?: MapLayer): MapLayer {
+    const { terrain, plants } = this.world;
+    const { known, memory } = this.chart;
+    return new MapLayer({ terrain, known, memory, trees: plants.trees, herbs: plants.herbs }, former?.coast);
+  }
+
+  private drawMap(dt: number): void {
+    const { ctx, camera, former } = this;
+    // A new map has to be there at once, later there is time to touch it up.
+    this.map.draw(ctx, camera, this.dpr, former?.left === TURN ? 150 : 7);
+    if (!former) return;
+    ctx.globalAlpha = former.left / TURN;
+    former.map.draw(ctx, camera, this.dpr, 0);
+    ctx.globalAlpha = 1;
+    former.left -= Math.max(dt, 0.016);
+    if (former.left <= 0) this.former = null;
   }
 
   private drawCreatures(dt: number, speed: number): void {
@@ -143,14 +197,19 @@ export class Renderer {
       const length = bodyLength(c, camera.scale);
       if (c.id === this.selectedId) this.drawRing(x, y, length);
       if (length >= SKETCH_FROM) {
-        (c.tribe ? drawPersonSketch : drawSketch)(ctx, c, pose, x, y, length);
+        if (c.tribe) drawPersonSketch(ctx, c, this.dyeOf(c), pose, x, y, length);
+        else drawSketch(ctx, c, pose, x, y, length);
       } else {
         ctx.strokeStyle = INK;
         ctx.lineWidth = length < 4 ? 0.5 : length < 8 ? 0.8 : 1.1;
-        if (c.tribe) drawPersonFigure(ctx, c, x, y, length);
+        if (c.tribe) drawPersonFigure(ctx, c, this.dyeOf(c), x, y, length);
         else drawFigure(ctx, c, pose, x, y, length);
       }
     }
+  }
+
+  private dyeOf(c: Creature): string {
+    return cloak(this.world.tribes.get(c.tribe)!.dye);
   }
 
   private drawRing(x: number, y: number, length: number): void {
@@ -169,7 +228,8 @@ export class Renderer {
   private drawFinds(): void {
     const { ctx, camera } = this;
     if (camera.scale < FINDS_FROM) return;
-    const { terrain, knowledge, finds, tick } = this.world;
+    const { terrain, finds, tick } = this.world;
+    const { known } = this.chart;
     const n = terrain.size;
     const x1 = Math.min(n - 1, Math.floor(camera.toWorldX(camera.width)));
     const y1 = Math.min(n - 1, Math.floor(camera.toWorldY(camera.height)));
@@ -177,10 +237,30 @@ export class Renderer {
     for (let y = Math.max(0, Math.floor(camera.toWorldY(0))); y <= y1; y++) {
       for (let x = Math.max(0, Math.floor(camera.toWorldX(0))); x <= x1; x++) {
         const i = y * n + x;
-        if (!finds.kind[i] || !knowledge.known[i]) continue;
+        if (!finds.kind[i] || !known[i]) continue;
         const m = finds.at(i, tick);
         if (m >= 0) drawThing(ctx, thing(m), camera.toScreenX(x + 0.5), camera.toScreenY(y + 0.5), r);
       }
+    }
+  }
+
+  /** What the tribe has marked on its map: the place to go for each thing. */
+  private drawNotes(): void {
+    const tribe = this.world.tribes.get(this.viewer);
+    if (!tribe) return;
+    const { ctx, camera } = this;
+    const n = this.world.terrain.size;
+    for (const [material, tile] of Object.entries(tribe.places)) {
+      const x = camera.toScreenX((tile % n) + 0.5);
+      const y = camera.toScreenY(Math.floor(tile / n) + 0.5);
+      ctx.beginPath();
+      ctx.arc(x, y, 11, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(234,217,181,0.85)';
+      ctx.fill();
+      ctx.strokeStyle = cloak(tribe.dye);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      drawThing(ctx, thing(Number(material)), x, y, 7);
     }
   }
 
@@ -239,7 +319,7 @@ export class Renderer {
   private drawFires(): void {
     const { ctx, camera } = this;
     const n = this.world.terrain.size;
-    const { known } = this.world.knowledge;
+    const { known } = this.chart;
     const s = Math.max(3, camera.scale);
     for (const i of this.world.plants.fires) {
       if (!known[i]) continue;
