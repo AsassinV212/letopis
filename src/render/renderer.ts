@@ -4,14 +4,16 @@ import type { Creature } from '../sim/creature.ts';
 import { thing } from '../sim/things.ts';
 import type { World } from '../sim/world.ts';
 import type { Knowledge } from '../sim/knowledge.ts';
+import { AFAR, drawCreaturesAfar, drawHearthsAfar, drawHousesAfar } from './afar.ts';
 import { Borders } from './borders.ts';
 import { Camera } from './camera.ts';
 import { bodyLength, drawFigure, drawSketch, type Pose } from './creatures.ts';
 import { MapLayer } from './mapLayer.ts';
-import { INK } from './palette.ts';
+import { BRICK, INK, PAPER } from './palette.ts';
 import { cloak, drawPersonFigure, drawPersonSketch } from './people.ts';
+import { drawHouse } from './houses.ts';
 import { Parchment } from './parchment.ts';
-import { drawHearth, drawThing } from './things.ts';
+import { drawGlow, drawHearth, drawThing } from './things.ts';
 
 const SKETCH_FROM = 20;
 /** Pixels per tile from which things on the ground are drawn. */
@@ -66,7 +68,7 @@ export class Renderer {
     this.borders = new Borders(world);
     this.poses.clear();
     this.selectedId = 0;
-    this.camera.fit();
+    this.camera.setWorld(world.terrain.size);
   }
 
   resize(): void {
@@ -129,14 +131,16 @@ export class Renderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.parchment.draw(ctx, camera);
     this.gatherWatchers();
-    this.drawMap(dt);
+    this.drawMap(dt, speed);
     this.borders.draw(ctx, camera, this.viewer);
     this.drawFinds();
     this.drawNotes();
     this.drawCarcasses();
+    this.drawHouses();
     this.drawHearths();
     this.drawCreatures(dt, speed);
     this.drawFires();
+    this.borders.drawTies(ctx, camera, this.viewer);
     this.borders.drawNames(ctx, camera);
     this.drawNight(dt, speed);
     this.drawGlow();
@@ -149,10 +153,11 @@ export class Renderer {
     return new MapLayer({ terrain, known, memory, trees: plants.trees, herbs: plants.herbs }, former?.coast);
   }
 
-  private drawMap(dt: number): void {
+  private drawMap(dt: number, speed: number): void {
     const { ctx, camera, former } = this;
-    // A new map has to be there at once, later there is time to touch it up.
-    this.map.draw(ctx, camera, this.dpr, former?.left === TURN ? 150 : 7);
+    // A new map has to be there at once, later there is time to touch it up. When years fly by, grass may lag behind.
+    const pause = speed > 5 ? 1.5 : 0;
+    this.map.draw(ctx, camera, this.dpr, former?.left === TURN ? 150 : 7, pause);
     if (!former) return;
     ctx.globalAlpha = former.left / TURN;
     former.map.draw(ctx, camera, this.dpr, 0);
@@ -163,13 +168,23 @@ export class Renderer {
 
   private drawCreatures(dt: number, speed: number): void {
     const { ctx, camera } = this;
+    if (camera.scale < AFAR) {
+      // Nobody can tell a step from here. Up close everyone starts from where they really are.
+      this.poses.clear();
+      drawCreaturesAfar(ctx, camera, this.world, (c) => this.isSeen(c));
+      this.drawSelected();
+      return;
+    }
     const follow = 1 - Math.exp(-dt * 14 * Math.max(1, speed));
     const turn = 1 - Math.exp(-dt * 9);
     const visible: { c: Creature; pose: Pose }[] = [];
     const margin = 60;
     for (const c of this.world.creatures) {
+      const cx = camera.toScreenX(c.x);
+      const cy = camera.toScreenY(c.y);
+      if (cx < -margin || cy < -margin || cx > camera.width + margin || cy > camera.height + margin || !this.isSeen(c)) continue;
       let p = this.poses.get(c.id);
-      if (!p) this.poses.set(c.id, (p = { x: c.x, y: c.y, face: c.hx < 0 ? -1 : 1, stride: c.id, moving: 0, seen: 0 }));
+      if (!p || p.seen < this.frame - 1) this.poses.set(c.id, (p = this.poseOf(c)));
       p.seen = this.frame;
       const dx = (c.x - p.x) * follow;
       const dy = (c.y - p.y) * follow;
@@ -180,9 +195,7 @@ export class Renderer {
       const walking = dt > 0 && moved / dt > 0.15 ? 1 : 0;
       p.moving += (walking - p.moving) * turn;
       if (walking && Math.abs(c.hx) > 0.15) p.face += (Math.sign(c.hx) - p.face) * turn;
-      const sx = camera.toScreenX(p.x);
-      const sy = camera.toScreenY(p.y);
-      if (this.isSeen(c) && sx > -margin && sy > -margin && sx < camera.width + margin && sy < camera.height + margin) visible.push({ c, pose: p });
+      visible.push({ c, pose: p });
     }
     if (this.frame % 120 === 0) {
       for (const [id, p] of this.poses) if (p.seen !== this.frame) this.poses.delete(id);
@@ -208,6 +221,25 @@ export class Renderer {
     }
   }
 
+  private poseOf(c: Creature): Pose {
+    return { x: c.x, y: c.y, face: c.hx < 0 ? -1 : 1, stride: c.id, moving: 0, seen: 0 };
+  }
+
+  /** The one the player has chosen stays a figure among the dots. */
+  private drawSelected(): void {
+    const c = this.world.byId.get(this.selectedId);
+    if (!c || !this.isSeen(c)) return;
+    const { ctx, camera } = this;
+    const x = camera.toScreenX(c.x);
+    const y = camera.toScreenY(c.y);
+    const length = bodyLength(c, camera.scale);
+    this.drawRing(x, y, length);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.8;
+    if (c.tribe) drawPersonFigure(ctx, c, this.dyeOf(c), x, y, length);
+    else drawFigure(ctx, c, this.poseOf(c), x, y, length);
+  }
+
   private dyeOf(c: Creature): string {
     return cloak(this.world.tribes.get(c.tribe)!.dye);
   }
@@ -215,11 +247,15 @@ export class Renderer {
   private drawRing(x: number, y: number, length: number): void {
     const { ctx } = this;
     ctx.save();
-    ctx.strokeStyle = '#9c4a32';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 4]);
     ctx.beginPath();
     ctx.ellipse(x, y + length * 0.1, Math.max(13, length * 1.05), Math.max(11, length * 0.85), 0, 0, Math.PI * 2);
+    // Pale underneath, or the dashes would be lost among woods and borders.
+    ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.strokeStyle = BRICK;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
     ctx.stroke();
     ctx.restore();
   }
@@ -265,14 +301,40 @@ export class Renderer {
     }
   }
 
+  private drawHouses(): void {
+    const { ctx, camera } = this;
+    const s = Math.max(6, camera.scale * 1.7);
+    const { known } = this.chart;
+    const n = this.world.terrain.size;
+    const rows = this.world.houses.filter((h) => {
+      if (!known[Math.floor(h.y) * n + Math.floor(h.x)]) return false;
+      const x = camera.toScreenX(h.x);
+      const y = camera.toScreenY(h.y);
+      return x > -s && y > -s && x < camera.width + s && y < camera.height + s;
+    });
+    if (camera.scale < AFAR) {
+      drawHousesAfar(ctx, camera, rows, s);
+      return;
+    }
+    rows.sort((a, b) => a.y - b.y);
+    for (const h of rows) {
+      drawHouse(ctx, h, cloak(this.world.tribes.get(h.tribe)!.dye), camera.toScreenX(h.x), camera.toScreenY(h.y + 0.4), s);
+    }
+  }
+
   private drawHearths(): void {
     const { ctx, camera } = this;
     const s = Math.max(5, camera.scale * 0.8);
+    const afar: number[] = [];
     for (const h of this.world.hearths) {
       if (!this.isSeen(h)) continue;
       const flicker = hash2(Math.floor(h.x * 8), Math.floor(h.y * 8), Math.floor(this.frame / 7));
-      drawHearth(ctx, camera.toScreenX(h.x), camera.toScreenY(h.y), s, flicker, h.hot > 0);
+      const x = camera.toScreenX(h.x);
+      const y = camera.toScreenY(h.y);
+      if (camera.scale < AFAR) afar.push(x, y, flicker);
+      else drawHearth(ctx, x, y, s, flicker, h.hot > 0);
     }
+    drawHearthsAfar(ctx, afar, s);
   }
 
   /** Fires shine through the night. */
@@ -284,14 +346,7 @@ export class Renderer {
     ctx.globalAlpha = this.darkness;
     for (const h of this.world.hearths) {
       if (!this.isSeen(h)) continue;
-      const x = camera.toScreenX(h.x);
-      const y = camera.toScreenY(h.y);
-      const r = CONFIG.people.hearthReach * camera.scale;
-      const light = ctx.createRadialGradient(x, y, 0, x, y, r);
-      light.addColorStop(0, '#ffd58a');
-      light.addColorStop(1, 'rgba(255,190,110,0)');
-      ctx.fillStyle = light;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      drawGlow(ctx, camera.toScreenX(h.x), camera.toScreenY(h.y), CONFIG.people.hearthReach * camera.scale);
     }
     ctx.restore();
   }

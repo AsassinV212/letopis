@@ -1,3 +1,4 @@
+import { CONFIG } from '../config.ts';
 import type { Settlers } from '../sim/tribes.ts';
 import { button, el } from './dom.ts';
 import { SettlersForm } from './settlersForm.ts';
@@ -14,9 +15,13 @@ export interface SaveActions {
   save(): Promise<void>;
   load(key: string): Promise<void>;
   remove(key: string): Promise<void>;
-  create(seed: string, settlers: Settlers): void;
+  create(seed: string, settlers: Settlers, size: number): void;
   list(): Promise<SlotInfo[]>;
 }
+
+const { size: usual, sizes } = CONFIG.world;
+/** Names of `CONFIG.world.sizes`, in the same order. */
+const SIZE_NAMES = ['Малый', 'Большой', 'Огромный'];
 
 /** New worlds and the shelf of saved ones. */
 export class SavesPanel {
@@ -24,6 +29,8 @@ export class SavesPanel {
   private readonly actions: SaveActions;
   private readonly slots = el('ul', { className: 'list' });
   private readonly seed = el('input', { type: 'text', placeholder: 'случайный', 'aria-label': 'Seed нового мира', maxLength: 40, autocomplete: 'off' });
+  private size: number = usual;
+  private readonly bySize = sizes.map((s, i) => button(SIZE_NAMES[i]!, () => this.setSize(s)));
   private readonly settlers = new SettlersForm();
   private readonly current = el('p', { className: 'muted' });
 
@@ -43,15 +50,23 @@ export class SavesPanel {
       el('form', {
         onsubmit: (e: Event) => {
           e.preventDefault();
-          actions.create(this.seed.value.trim(), this.settlers.value);
+          actions.create(this.seed.value.trim(), this.settlers.value, this.size);
         },
       },
         el('label', { className: 'field' }, el('span', {}, 'Seed острова'), this.seed),
-        el('p', { className: 'muted' }, 'Один и тот же seed всегда даёт один и тот же остров.'),
+        el('p', { className: 'muted' }, 'Один и тот же seed того же размера всегда даёт один и тот же остров.'),
+        el('div', { className: 'row', role: 'group', 'aria-label': 'Размер острова' }, ...this.bySize),
+        el('p', { className: 'muted' }, 'На большом острове уживается больше племён, но телефону он тяжелее.'),
         this.settlers.root,
         el('button', { type: 'submit' }, 'Создать мир'),
       ),
     );
+    this.setSize(usual);
+  }
+
+  private setSize(size: number): void {
+    this.size = size;
+    this.bySize.forEach((b, i) => b.setAttribute('aria-pressed', String(sizes[i] === size)));
   }
 
   setSeed(seed: number): void {

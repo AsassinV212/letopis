@@ -7,7 +7,9 @@ import { embody, growth, lifespanFor, maxEnergy, newState, type Creature } from 
 import { Trait, breed, founderGenome, randomStock, type Genome } from './genome.ts';
 import { Grid } from './grid.ts';
 import { addSample, takeSample, type Sample } from './history.ts';
+import { Relations, intermarry, keepWord } from './diplomacy.ts';
 import { Finds } from './finds.ts';
+import { burnDown, isStanding, nearestHouse, rot, type House } from './houses.ts';
 import { Knowledge } from './knowledge.ts';
 import { fade, newMind, recount, type Entry } from './mind.ts';
 import { Plants } from './plants.ts';
@@ -44,6 +46,8 @@ export interface Hearth {
 /** The whole simulation. Knows nothing about the browser. */
 export class World {
   readonly seed: number;
+  /** Nobody is born beyond this number of creatures. */
+  readonly maxCount: number;
   readonly terrain: Terrain;
   readonly plants: Plants;
   readonly climate = new Climate();
@@ -55,12 +59,14 @@ export class World {
   /** What the tribes discovered and forgot, oldest first. */
   chronicle: Entry[] = [];
   hearths: Hearth[] = [];
+  houses: House[] = [];
   readonly species: SpeciesBook;
   readonly rng: Rng;
   readonly grid: Grid<Creature>;
   readonly carcassGrid: Grid<Carcass>;
   /** Every tribe that ever lived here, by id. */
   readonly tribes = new Map<number, Tribe>();
+  readonly relations = new Relations();
   readonly byId = new Map<number, Creature>();
   readonly history: Sample[] = [];
   readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, poison: 0, player: 0 };
@@ -73,10 +79,11 @@ export class World {
   private pending: Command[] = [];
 
   /** With `settlers` null the world stays empty, ready to be filled from a save. */
-  constructor(seed: number, settlers: Settlers | null = P.founders) {
+  constructor(seed: number, settlers: Settlers | null = P.founders, size: number = CONFIG.world.size) {
     this.seed = seed;
     this.rng = new Rng(seed);
-    this.terrain = new Terrain(seed);
+    this.terrain = new Terrain(seed, size);
+    this.maxCount = Math.floor(size * size * C.maxPerTile);
     this.plants = new Plants(this.terrain);
     this.knowledge = new Knowledge(this.terrain.size);
     this.land = new Land(this.terrain.size);
@@ -117,6 +124,7 @@ export class World {
     climate.update(this.tick, rng);
     plants.grow(this.tick, climate, rng);
     plants.burn(climate, rng);
+    burnDown(this);
     this.grid.rebuild(this.creatures);
     this.carcassGrid.rebuild(this.carcasses);
 
@@ -156,6 +164,8 @@ export class World {
     this.finds.forgetOld(this.tick);
     for (const c of this.creatures) if (c.mind) fade(c.mind);
     regroup(this);
+    keepWord(this);
+    rot(this);
     this.land.fade();
     recount(this);
   }
@@ -188,7 +198,7 @@ export class World {
       const dy = h.y - c.y;
       if (dx * dx + dy * dy < P.hearthReach * P.hearthReach) return true;
     }
-    return false;
+    return nearestHouse(this, c, P.houseReach, isStanding) !== null;
   }
 
   kill(c: Creature, cause: DeathCause): void {
@@ -204,7 +214,7 @@ export class World {
   }
 
   giveBirth(mother: Creature, father: Creature): void {
-    if (this.byId.size >= C.maxCount) return;
+    if (this.byId.size >= this.maxCount) return;
     const genome = breed(mother.genome, father.genome, this.rng);
     const cost = C.birthCost * maxEnergy(mother);
     const share = C.partnerCost * maxEnergy(father);
@@ -224,6 +234,7 @@ export class World {
     child.memY = mother.memY;
     child.memValue = mother.memValue;
     this.births++;
+    if (mother.tribe) intermarry(this, mother.tribe, father.tribe);
     this.newborn.push(child);
   }
 
@@ -289,7 +300,8 @@ export class World {
   private placeFounders(): { x: number; y: number }[] {
     const n = this.terrain.size;
     const home = this.homes();
-    const herds = C.founderGrazerDiets.map((diet) => {
+    const herds = Array.from({ length: Math.round((n * n) / C.tilesPerHerd) }, (_, k) => {
+      const diet = C.founderGrazerDiets[k % C.founderGrazerDiets.length]!;
       const i = home[this.rng.int(home.length)]!;
       const place = { x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5 };
       this.placeStock(place.x, place.y, C.foundersPerHerd, randomStock(this.rng, diet), 9);
@@ -344,7 +356,7 @@ export class World {
 
   /** Scatters relatives around a point. Returns their species. */
   private placeStock(x: number, y: number, count: number, traits: readonly number[], spread: number, species = 0, tribe = 0): number {
-    for (let k = 0; k < count && this.byId.size < C.maxCount; k++) {
+    for (let k = 0; k < count && this.byId.size < this.maxCount; k++) {
       let px = x;
       let py = y;
       for (let t = 0; t < 8; t++) {

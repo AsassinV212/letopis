@@ -1,11 +1,12 @@
 import { CONFIG } from '../config.ts';
 import { cloak } from '../render/people.ts';
+import { isStanding } from '../sim/houses.ts';
 import type { Entry } from '../sim/mind.ts';
 import { trialOf } from '../sim/things.ts';
 import { personName, type Tribe } from '../sim/tribes.ts';
 import type { World } from '../sim/world.ts';
 import { button, el, plural, setText } from './dom.ts';
-import { MILESTONES, factText, from, withThem } from './words.ts';
+import { MILESTONES, dealText, factText, from, relationText, withThem } from './words.ts';
 
 const SHOWN = 60;
 const HOW: Partial<Record<Entry['kind'], string>> = { found: 'Открытие', heard: 'Узнали от соседей', lost: 'Утрачено' };
@@ -30,7 +31,7 @@ export class TribesPanel {
   private readonly eyes: HTMLButtonElement;
   private readonly home: HTMLButtonElement;
   private readonly facts = new Map<string, HTMLElement>();
-  private readonly neighbours = el('div', { className: 'row' });
+  private readonly neighbours = el('ul', { className: 'ties' });
   private readonly known = el('ul', { className: 'facts-known' });
   private readonly missing = el('p', { className: 'muted' });
   private readonly entriesTitle = el('h3');
@@ -51,7 +52,7 @@ export class TribesPanel {
       if (x && y) actions.goTo(Number(x), Number(y));
     });
     const facts = el('dl', { className: 'facts' });
-    for (const name of ['Людей', 'Живут на', 'Помнят карту']) {
+    for (const name of ['Людей', 'Домов', 'Живут на', 'Помнят карту']) {
       const dd = el('dd');
       this.facts.set(name, dd);
       facts.append(el('dt', {}, name), dd);
@@ -63,7 +64,7 @@ export class TribesPanel {
       this.title, this.origin,
       el('div', { className: 'row' }, this.eyes, this.home),
       facts,
-      el('h3', {}, 'Знакомы с племенами'), this.neighbours,
+      el('h3', {}, 'Соседи и уговоры'), this.neighbours,
       el('h3', {}, 'Умеют'), this.known, this.missing,
     );
     this.root = el('section', {}, this.all, this.card, this.entriesTitle, this.empty, this.entries);
@@ -145,19 +146,26 @@ export class TribesPanel {
     const share = (n: number) => `${Math.round((100 * n) / world.terrain.landTiles.length)}% суши`;
     const set = (name: string, value: string) => setText(this.facts.get(name)!, value);
     set('Людей', children ? `${t.count}, из них ${children} ${plural(children, 'ребёнок', 'ребёнка', 'детей')}` : String(t.count));
+    set('Домов', String(world.houses.filter((h) => h.tribe === t.id && isStanding(h)).length));
     set('Живут на', share(cells * CONFIG.people.landCell ** 2));
     set('Помнят карту', share(charted));
 
-    const met = t.met.map((id) => world.tribes.get(id)!).filter((o) => !o.ended);
-    const friends = met.map((o) => o.id).join();
-    if (this.neighbours.dataset.key !== `${t.id}/${friends}`) {
-      this.neighbours.dataset.key = `${t.id}/${friends}`;
-      this.neighbours.replaceChildren(...(met.length ? met.map((o) => {
+    const met = t.met.map((id) => ({ o: world.tribes.get(id)!, r: world.relations.of(t.id, id) })).filter(({ o, r }) => !o.ended && r);
+    met.sort((a, b) => b.r!.pact - a.r!.pact || b.r!.trust - a.r!.trust);
+    const friends = `${t.id}/${met.map(({ o }) => o.id).join()}`;
+    if (this.neighbours.dataset.key !== friends) {
+      this.neighbours.dataset.key = friends;
+      this.neighbours.replaceChildren(...(met.length ? met.map(({ o }) => {
         const b = button('', () => this.choose(o.id));
-        b.append(chip(o));
-        return b;
-      }) : [el('span', { className: 'muted' }, 'пока ни с кем')]));
+        b.append(chip(o), el('span', { className: 'muted' }), el('span', { className: 'muted' }));
+        return el('li', {}, b);
+      }) : [el('li', { className: 'muted' }, 'пока никого не встретили')]));
     }
+    met.forEach(({ r }, i) => {
+      const [, trust, deal] = this.neighbours.children[i]!.firstElementChild!.children as unknown as HTMLElement[];
+      setText(trust!, `доверие ${String(Math.round(r!.trust)).replace('-', '−')}`);
+      setText(deal!, relationText(r!));
+    });
     const facts = Object.keys(t.lore).map(Number);
     const key = `${t.id}/${facts.join()}`;
     if (this.known.dataset.key === key) return;
@@ -190,6 +198,7 @@ export class TribesPanel {
     const other = world.tribes.get(e.other ?? 0);
     const year = `Год ${Math.floor(e.tick / CONFIG.time.ticksPerYear)}. `;
     const how = HOW[e.kind];
+    if (e.pact) return el('li', { className: 'event' }, el('span', { className: 'muted' }, year), el('span', {}, dealText(e.kind, e.pact, tribe.name, other?.name ?? '')));
     if (!how) {
       const text = {
         split: `${tribe.name} отделились ${from(other?.name ?? '')}`,

@@ -5,6 +5,7 @@ const COLORS: Record<number, string> = {
   [Mat.Stone]: '#a79d8d', [Mat.Flint]: '#6d6a66', [Mat.Wood]: '#8a5f38', [Mat.Bone]: '#efe4c8', [Mat.Coal]: '#2d2723',
   [Mat.Ore]: '#a4583a', [Mat.Iron]: '#8795a0', [Mat.Meat]: '#b4553f', [Mat.RedBerry]: '#b23b2e', [Mat.BlueBerry]: '#44618f',
   [Mat.WhiteBerry]: '#efe8d2', [Mat.BrownMushroom]: '#94683c', [Mat.RedMushroom]: '#b8432f', [Mat.Root]: '#c08a4a',
+  [Mat.Log]: '#a67c4d', [Mat.Tree]: '#a9b07c',
 };
 
 export function thingColor(t: number): string {
@@ -59,6 +60,12 @@ export function drawThing(ctx: CanvasRenderingContext2D, t: number, x: number, y
     line(0.44, INK, -0.85, 0.5, 0.85, -0.45);
     line(0.28, COLORS[m]!, -0.85, 0.5, 0.85, -0.45);
     line(0.14, INK, 0.1, -0.05, 0.25, -0.6);
+  } else if (m === Mat.Log) {
+    line(0.75, INK, -0.6, 0.3, 0.55, -0.25);
+    line(0.58, COLORS[m]!, -0.6, 0.3, 0.55, -0.25);
+    ctx.fillStyle = '#e0c08a';
+    dot(0.62, -0.28, 0.3);
+    dot(0.62, -0.28, 0.12);
   } else if (m === Mat.Bone) {
     line(0.4, INK, -0.55, 0.45, 0.55, -0.45);
     dot(-0.75, 0.35, 0.24);
@@ -105,6 +112,23 @@ export function drawThing(ctx: CanvasRenderingContext2D, t: number, x: number, y
     line(0.09, INK, 0.05, 0.4, 0.3, 0.15);
   }
   ctx.restore();
+}
+
+let glow: HTMLCanvasElement | null = null;
+
+/** Light around a fire, up to `r` pixels away. It is painted once and then stamped. */
+export function drawGlow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  if (!glow) {
+    glow = document.createElement('canvas');
+    glow.width = glow.height = 128;
+    const g = glow.getContext('2d')!;
+    const light = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    light.addColorStop(0, '#ffd58a');
+    light.addColorStop(1, 'rgba(255,190,110,0)');
+    g.fillStyle = light;
+    g.fillRect(0, 0, 128, 128);
+  }
+  ctx.drawImage(glow, x - r, y - r, r * 2, r * 2);
 }
 
 /** Logs, flames and, in a coal fire, a hotter heart. `flicker` in 0..1. */

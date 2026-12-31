@@ -1,6 +1,8 @@
 import { CONFIG } from '../config.ts';
 import { pelt } from '../render/creatures.ts';
 import { Trait } from '../sim/genome.ts';
+import { isSigned } from '../sim/diplomacy.ts';
+import { isStanding } from '../sim/houses.ts';
 import type { World } from '../sim/world.ts';
 import { LineChart } from './chart.ts';
 import { el, setText } from './dom.ts';
@@ -46,7 +48,7 @@ export class WorldPanel {
   constructor(onSpecies: (id: number) => void) {
     this.onSpecies = onSpecies;
     const list = el('dl', { className: 'facts' });
-    for (const name of ['Людей', 'Племён', 'Животных', 'Видов животных', 'Старшее поколение', 'Разведано суши', 'Родилось', 'Умерло']) {
+    for (const name of ['Людей', 'Племён', 'Домов', 'Договоров', 'Животных', 'Видов животных', 'Старшее поколение', 'Разведано суши', 'Родилось', 'Умерло']) {
       const dd = el('dd');
       this.facts.set(name, dd);
       list.append(el('dt', {}, name), dd);
@@ -93,6 +95,8 @@ export class WorldPanel {
     const people = world.creatures.reduce((sum, c) => sum + (c.tribe ? 1 : 0), 0);
     set('Людей', String(people));
     set('Племён', String([...world.tribes.values()].filter((t) => t.count > 0).length));
+    set('Домов', String(world.houses.filter(isStanding).length));
+    set('Договоров', String([...world.relations.all.values()].filter((r) => isSigned(r.pact)).length));
     set('Животных', String(world.creatures.length - people));
     set('Видов животных', String(species.length));
     set('Старшее поколение', String(generation));

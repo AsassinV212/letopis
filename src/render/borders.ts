@@ -1,8 +1,9 @@
 import { CONFIG } from '../config.ts';
+import { Pact, isSigned } from '../sim/diplomacy.ts';
 import type { Tribe } from '../sim/tribes.ts';
 import type { World } from '../sim/world.ts';
 import type { Camera } from './camera.ts';
-import { INK, PAPER } from './palette.ts';
+import { BRICK, INK, PAPER } from './palette.ts';
 import { cloak } from './people.ts';
 
 /** Tiles between the nodes of the smoothed picture of a territory. */
@@ -23,6 +24,9 @@ export class Borders {
   private readonly world: World;
   private readonly side: number;
   private list: Border[] = [];
+  /** Tribes whose outlines are still to be drawn anew, and those that are done. */
+  private waiting: Tribe[] = [];
+  private fresh: Border[] = [];
   private drawnAt = -1;
   private drawnFor = -1;
 
@@ -35,10 +39,17 @@ export class Borders {
   draw(ctx: CanvasRenderingContext2D, camera: Camera, viewer: number): void {
     const quarter = Math.floor(this.world.tick / (CONFIG.time.ticksPerYear / 4));
     if (quarter !== this.drawnAt || viewer !== this.drawnFor) {
-      this.drawnAt = quarter;
-      this.drawnFor = viewer;
-      this.trace(viewer);
+      // The quarterly change may take its time, one tribe a frame. Another pair of eyes needs its map at once.
+      const atOnce = viewer !== this.drawnFor;
+      if (atOnce || !this.waiting.length) {
+        this.drawnAt = quarter;
+        this.drawnFor = viewer;
+        this.waiting = this.visible(viewer);
+        this.fresh = [];
+      }
+      if (atOnce) while (this.waiting.length) this.trace(viewer);
     }
+    if (this.waiting.length) this.trace(viewer);
     ctx.save();
     ctx.translate(camera.toScreenX(0), camera.toScreenY(0));
     ctx.scale(camera.scale, camera.scale);
@@ -59,6 +70,50 @@ export class Borders {
       ctx.setLineDash([7 * pixel, 3.5 * pixel]);
       ctx.stroke(outline);
       ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  /** Agreements as threads from home to home: signed ones with a seal, words as dots. The chronicler shows only what is signed. */
+  drawTies(ctx: CanvasRenderingContext2D, camera: Camera, viewer: number): void {
+    if (camera.scale > NAMES_UNTIL) return;
+    const spots = new Map(this.list.map((b) => [b.tribe.id, b]));
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const r of this.world.relations.all.values()) {
+      if (!r.pact || (viewer ? r.a !== viewer && r.b !== viewer : !isSigned(r.pact))) continue;
+      const from = spots.get(r.a);
+      const to = spots.get(r.b);
+      if (!from || !to) continue;
+      const ax = camera.toScreenX(from.x);
+      const ay = camera.toScreenY(from.y);
+      const bx = camera.toScreenX(to.x);
+      const by = camera.toScreenY(to.y);
+      const mx = (ax + bx) / 2 + (by - ay) * 0.12;
+      const my = (ay + by) / 2 - (bx - ax) * 0.12;
+      const thread = () => {
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(mx, my, bx, by);
+        ctx.stroke();
+      };
+      const signed = isSigned(r.pact);
+      ctx.setLineDash(signed ? [] : [1, 6]);
+      ctx.strokeStyle = signed ? BRICK : INK;
+      ctx.globalAlpha = signed ? 0.75 : 0.6;
+      ctx.lineWidth = r.pact === Pact.Alliance ? 3.2 : 1.4;
+      thread();
+      if (r.pact === Pact.Alliance) {
+        ctx.strokeStyle = PAPER;
+        ctx.lineWidth = 1.2;
+        thread();
+      }
+      if (!signed) continue;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = BRICK;
+      ctx.beginPath();
+      ctx.arc((ax + 2 * mx + bx) / 4, (ay + 2 * my + by) / 4, 4, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -84,15 +139,18 @@ export class Borders {
     ctx.restore();
   }
 
-  private trace(viewer: number): void {
+  private visible(viewer: number): Tribe[] {
     const { tribes } = this.world;
     const eyes = tribes.get(viewer);
-    this.list = [];
-    for (const tribe of tribes.values()) {
-      if (tribe.ended || (eyes && eyes !== tribe && !eyes.met.includes(tribe.id))) continue;
-      const border = this.outline(tribe, eyes);
-      if (border) this.list.push(border);
-    }
+    return [...tribes.values()].filter((t) => !t.ended && (!eyes || eyes === t || eyes.met.includes(t.id)));
+  }
+
+  /** Draws the outline of the next tribe. When all are done, they take the place of the old ones. */
+  private trace(viewer: number): void {
+    const tribe = this.waiting.shift()!;
+    const border = this.outline(tribe, this.world.tribes.get(viewer));
+    if (border) this.fresh.push(border);
+    if (!this.waiting.length) this.list = this.fresh;
   }
 
   private outline(tribe: Tribe, eyes: Tribe | undefined): Border | null {

@@ -97,7 +97,7 @@ test('a tribe forgets land nobody has seen for long, the chronicler does not', (
 });
 
 test('living tribes hold land, know different parts of the island and nothing the chronicler does not', () => {
-  const w = new World(104);
+  const w = new World(104, 24, 160);
   while (w.year < 25) w.step();
   const living = [...w.tribes.values()].filter((t) => t.count > 0);
   expect(living.length).toBeGreaterThan(2);

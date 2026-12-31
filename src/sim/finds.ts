@@ -13,7 +13,7 @@ const HOLDS: Record<number, number[]> = {
 };
 
 export function isPlant(material: number): boolean {
-  return material >= Mat.RedBerry;
+  return material >= Mat.RedBerry && material <= Mat.Root;
 }
 
 /** Things lying about the island. Where they are follows from the seed; only picked plants are state. */

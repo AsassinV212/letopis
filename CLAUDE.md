@@ -13,7 +13,7 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - People are a separate kind, never evolved from animals. Only people lift the fog, and animals are drawn
   only on charted land.
 - One island shared by everyone. Tribes differ in *knowledge* of it, not in worlds.
-- Tribes live in peace for now. Enmity and wars come last, after all of the development works (user's decision).
+- Tribes live in peace for now: they may resent each other and break agreements, nothing more. Enmity and wars come last, after all of the development works (user's decision).
 - Do not write code for later stages ahead of time.
 
 ## Tech rules
@@ -25,7 +25,10 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
     `+ - * /`, `Math.sqrt`, `abs`, `floor`, `min`, `max`, `imul` are fine.
   - The player changes the world only through `world.command()`.
 - Fixed step; speeds x1, x5, x20 and pause.
+- Islands have a size (`CONFIG.world.sizes`), and the cap on creatures grows with the area. Saves without a size are 160.
 - Target: 1000 creatures at 60 FPS on a normal PC at x1. Neighbour lookup goes through the spatial grid.
+- Speeding up a step must not change its outcome: compare saves of a grown world before and after, byte for byte.
+  Work that comes once a quarter is spread over frames where it can be (`borders.ts`).
 - All balance numbers live in `src/config.ts`.
 - `scripts/headless.ts` runs directly in Node, so imports carry the `.ts` extension and enums are not allowed.
 
@@ -41,7 +44,8 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
     depends on the seed
   - `finds.ts`: things lying on tiles, derived from the seed; only picked plants are state
   - `mind.ts`: bag, memory and job of a person, teaching, the chronicle. What is known lasts for life and is lost
-    to the tribe when its last keeper dies; only doubts ("nothing comes of it") fade
+    to the tribe when its last keeper dies; only doubts ("nothing comes of it") fade. `waysOf` keeps what a person knows decoded,
+    so change `lore` only through `learn`, `doubt` and `fade`
   - `work.ts`: how people use what they know (food, fire, weapons) and what they try out of curiosity.
     Plans may use nothing but the person's own `lore`. They come from need and curiosity, not from the brain's
     wish to explore, and fill the spare time (rest, herd). Tied to one brain output, a craft dies out within
@@ -50,10 +54,18 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
   - `territory.ts`: land belongs to those who spend the most time there; it is counted, never assigned
   - `society.ts`: bands, and what follows when they live apart or among strangers for years (a new tribe, a union).
     Runs four times a year. Nobody decides to split, so do not add leaders or orders for it
+  - `houses.ts`: log houses. A roof keeps warm and lets more people live side by side, up to what the land around
+    feeds (`houseRoomMost`); that limit, not the cap on creatures, is what holds the number of people. Villages are
+    not planned: whoever knows how builds next to the houses that stand
+  - `diplomacy.ts`: trust between tribes that have met and the agreements it allows. Talks raise it, taking things on the
+    land of others in front of them lowers it. Passage and help are promised by word and live as long as the two who
+    promised; friendship and alliance are signed, which takes signs (coal on stone) on both sides, and run for a term
   - `serialize.ts`: full state; a loaded world must continue identically (tested).
     A new field in `CreatureState` is saved automatically, new world state must be added by hand
 - `src/render`: map layers, creatures, camera. `mapLayer.ts` caches chunks and repaints only changed ones,
-  `borders.ts` draws territories. Everything on screen goes through the eyes of `Renderer.viewedTribe`
+  `borders.ts` draws territories and agreements, `houses.ts` the houses. Below `AFAR` pixels per tile everything is a sign
+  drawn by `afar.ts`: one path per colour, never one call per creature. Whatever is new on the map needs such a sign too.
+  Everything on screen goes through the eyes of `Renderer.viewedTribe`
 - `src/ui`: panels, charts, god mode. `words.ts` puts things, facts and jobs into Russian
 - `src/app`: game loop, input, storage
 - `scripts/headless.ts`: ten-seed acceptance run

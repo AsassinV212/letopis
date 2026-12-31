@@ -5,6 +5,7 @@ import { hash2 } from './rng.ts';
 export const Mat = {
   Stone: 0, Flint: 1, Wood: 2, Bone: 3, Coal: 4, Ore: 5, Iron: 6, Meat: 7,
   RedBerry: 8, BlueBerry: 9, WhiteBerry: 10, BrownMushroom: 11, RedMushroom: 12, Root: 13,
+  Log: 14, Tree: 15,
 } as const;
 const PROPERTIES: Material[] = Object.values(CONFIG.materials);
 const propertiesOf = (t: number) => PROPERTIES[materialOf(t)]!;
@@ -16,12 +17,15 @@ export const Form = { Raw: 0, Edge: 1, Hafted: 2, Cooked: 3 } as const;
 export const thing = (material: number, form: number = Form.Raw) => material * 4 + form;
 export const materialOf = (t: number) => t >> 2;
 export const formOf = (t: number) => t & 3;
+/** The one thing that is worked on where it stands. */
+export const TREE = thing(Mat.Tree);
+export const LOG = thing(Mat.Log);
 
 export const Act = { Eat: 0, Hit: 1, Join: 2, Heat: 3 } as const;
 export type ActId = (typeof Act)[keyof typeof Act];
 
 /** Results that are not a new thing. A result of 0 or more is the thing that comes out. */
-export const Result = { Nothing: -1, Fire: -2, Fuel: -3, Food: -4, Poison: -5 } as const;
+export const Result = { Nothing: -1, Fire: -2, Fuel: -3, Food: -4, Poison: -5, House: -6, Sign: -7 } as const;
 
 /** Something one can try: act, one or two things, heat of the fire. `b` is -1 where there is only one thing. */
 export interface Trial {
@@ -56,6 +60,21 @@ export function burnHeat(t: number): number {
   return formOf(t) === Form.Raw ? (propertiesOf(t).burn ?? 0) : 0;
 }
 
+/** Burning time compared to a stick of wood. */
+export function burnLength(t: number): number {
+  const { burn = 0, bulk = 1 } = propertiesOf(t);
+  return (burn / CONFIG.materials.wood.burn) * bulk;
+}
+
+/** A sharp stick is no weapon to speak of, but it digs. */
+export function isDigger(t: number): boolean {
+  return formOf(t) === Form.Edge && propertiesOf(t).shaft === true;
+}
+
+function isBeam(t: number): boolean {
+  return formOf(t) === Form.Raw && propertiesOf(t).beam === true;
+}
+
 function isShaft(t: number): boolean {
   return formOf(t) === Form.Raw && propertiesOf(t).shaft === true;
 }
@@ -63,6 +82,7 @@ function isShaft(t: number): boolean {
 /** The laws of matter in one world. Nobody inside the world can read them, only try. */
 export class Things {
   private readonly poison = new Float64Array(PROPERTIES.length);
+  private readonly known = new Map<number, number>();
 
   constructor(seed: number) {
     const doubtful = [Mat.RedBerry, Mat.BlueBerry, Mat.WhiteBerry, Mat.BrownMushroom, Mat.RedMushroom]
@@ -82,6 +102,13 @@ export class Things {
   }
 
   /** What comes of it. Everything follows from the properties, there is no list of recipes. */
+  /** The same by the key of the trial, remembered: people think of what they know all the time. */
+  resultOf(key: number): number {
+    let result = this.known.get(key);
+    if (result === undefined) this.known.set(key, (result = this.result(trialOf(key))));
+    return result;
+  }
+
   result({ act, a, b, heat }: Trial): number {
     if (act === Act.Eat) return this.poisonOf(a) > 0.3 ? Result.Poison : this.foodOf(a) > 0 ? Result.Food : Result.Nothing;
     if (act === Act.Heat) return this.heated(a, heat);
@@ -99,6 +126,8 @@ export class Things {
 
   private struck(a: number, b: number): number {
     const [hard, soft] = hardness(a) >= hardness(b) ? [a, b] : [b, a];
+    if (propertiesOf(hard).stands) return Result.Nothing;
+    if (propertiesOf(soft).stands) return formOf(hard) === Form.Edge && hardness(hard) > hardness(soft) ? LOG : Result.Nothing;
     if (propertiesOf(soft).sparks && hardness(hard) >= 0.6) return Result.Fire;
     // A blow splits what is not much harder than the hammer. The harder of the two gives the better edge.
     for (const [target, hammer] of [[hard, soft], [soft, hard]] as const) {
@@ -112,6 +141,9 @@ export class Things {
   }
 
   private joined(a: number, b: number): number {
+    if (isBeam(a) && isBeam(b)) return Result.House;
+    const [pen, page] = propertiesOf(a).marks ? [a, b] : [b, a];
+    if (propertiesOf(pen).marks) return propertiesOf(page).smooth && formOf(page) === Form.Raw ? Result.Sign : Result.Nothing;
     // Two dry sticks rubbed against each other take fire.
     if (isShaft(a) && isShaft(b)) return burnHeat(a) && burnHeat(b) ? Result.Fire : Result.Nothing;
     const [shaft, head] = isShaft(a) ? [a, b] : [b, a];
@@ -122,8 +154,8 @@ export class Things {
 
 /** Things that are gone once `result` came of a trial. */
 export function usedUp(trial: Trial, result: number): number[] {
-  if (trial.act === Act.Join) return result >= 0 ? [trial.a, trial.b] : result === Result.Fire ? [trial.a] : [];
-  if (trial.act === Act.Hit) return result >= 0 ? [thing(materialOf(result))] : [];
+  if (trial.act === Act.Join) return result >= 0 || result === Result.House ? [trial.a, trial.b] : result === Result.Fire ? [trial.a] : [];
+  if (trial.act === Act.Hit) return result >= 0 && result !== LOG ? [thing(materialOf(result))] : [];
   if (trial.act === Act.Heat) return result === Result.Nothing ? [] : [trial.a];
   return result === Result.Nothing ? [] : [trial.a];
 }

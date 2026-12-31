@@ -1,8 +1,9 @@
 import { CONFIG } from '../config.ts';
 import type { Creature } from './creature.ts';
 import { Trait } from './genome.ts';
+import { parley, type PactId } from './diplomacy.ts';
 import { meet, tellOf } from './society.ts';
-import { Act, Result, trialKey, trialOf, type ActId } from './things.ts';
+import { Act, Result, trialKey, trialOf, type ActId, type Trial } from './things.ts';
 import type { Tribe } from './tribes.ts';
 import type { World } from './world.ts';
 
@@ -27,11 +28,19 @@ export interface Job {
   food: boolean;
 }
 
+/** Something a person knows how to do, and what it gives. */
+export interface Way extends Trial {
+  key: number;
+  gives: number;
+}
+
 /** Only people have one. */
 export interface Mind {
   bag: number[];
   /** Trial -> 1: knows what comes of it, for life. Below 0: believes that nothing does, a doubt that fades. */
   lore: Record<number, number>;
+  /** What `waysOf` has made of the lore; undefined when it has to be read anew. Not saved. */
+  ways: Way[] | undefined;
   /** Material -> tile where it was last seen. */
   places: Record<number, number>;
   job: Job | null;
@@ -44,7 +53,7 @@ export interface Mind {
 }
 
 /** What happens to knowledge, and what happens to tribes. */
-export type EventKind = 'found' | 'heard' | 'lost' | 'split' | 'joined' | 'met' | 'gone';
+export type EventKind = 'found' | 'heard' | 'lost' | 'split' | 'joined' | 'met' | 'gone' | 'pact' | 'broken' | 'lapsed';
 
 /** A line of the chronicle. `trial` means something only for the first three kinds. */
 export interface Entry {
@@ -54,19 +63,21 @@ export interface Entry {
   trial: number;
   /** Who did it, 0 when nobody in particular. */
   person: number;
-  /** The other tribe: the one split from, joined or met. */
+  /** The other tribe: the one split from, joined, met or agreed with. */
   other?: number;
+  /** What was agreed on, broken off or forgotten. */
+  pact?: PactId;
   /** Nobody else on the island knew it before, or nobody knows it any more. */
   wide?: boolean;
 }
 
 export function newMind(): Mind {
-  return { bag: [], lore: {}, places: {}, job: null, rest: 0, warm: false, away: 0 };
+  return { bag: [], lore: {}, ways: undefined, places: {}, job: null, rest: 0, warm: false, away: 0 };
 }
 
 export function copyMind(m: Mind): Mind {
   return {
-    bag: [...m.bag], lore: { ...m.lore }, places: { ...m.places }, rest: m.rest, warm: m.warm, away: m.away ?? 0,
+    bag: [...m.bag], lore: { ...m.lore }, ways: undefined, places: { ...m.places }, rest: m.rest, warm: m.warm, away: m.away ?? 0,
     job: m.job && { ...m.job, take: m.job.take && { ...m.job.take } },
   };
 }
@@ -74,7 +85,18 @@ export function copyMind(m: Mind): Mind {
 /** What a person expects from a trial: undefined if they have no idea. */
 export function expects(world: World, m: Mind, key: number): number | undefined {
   const strength = m.lore[key];
-  return strength === undefined ? undefined : strength < 0 ? Result.Nothing : world.things.result(trialOf(key));
+  return strength === undefined ? undefined : strength < 0 ? Result.Nothing : world.things.resultOf(key);
+}
+
+/** Everything this person knows how to do. They think of it all the time, so it is kept ready. */
+export function waysOf(world: World, m: Mind): Way[] {
+  if (m.ways) return m.ways;
+  m.ways = [];
+  for (const k in m.lore) {
+    const key = Number(k);
+    if (m.lore[key]! > 0) m.ways.push({ ...trialOf(key), key, gives: world.things.resultOf(key) });
+  }
+  return m.ways;
 }
 
 /** Knowing that meat cooks in a wood fire is the same as knowing it for a hotter one. */
@@ -89,7 +111,9 @@ export function loreKey(world: World, act: ActId, a: number, b: number, heat: nu
 
 /** Remembers that something comes of a trial. The first of a tribe to know enters the chronicle. */
 export function learn(world: World, c: Creature, key: number, kind: 'found' | 'heard'): void {
-  c.mind!.lore[key] = 1;
+  const m = c.mind!;
+  if (!(m.lore[key]! > 0)) m.ways = undefined;
+  m.lore[key] = 1;
   const tribe = world.tribes.get(c.tribe)!;
   if (tribe.lore[key]) return;
   const wide = !isKnown(world, key);
@@ -122,13 +146,16 @@ export function witness(world: World, c: Creature, key: number, knows: boolean):
 
 /** A person tells a neighbour one thing they know. Sociable people talk more. */
 export function teach(world: World, c: Creature, pupil: Creature): void {
-  const chance = P.teachChance * 2 * c.genome[Trait.Social]! * (pupil.tribe === c.tribe ? 1 : P.strangerTalk);
+  const openness = pupil.tribe === c.tribe ? 1 : CONFIG.diplomacy.openness[world.relations.pact(c.tribe, pupil.tribe)]!;
+  const chance = P.teachChance * 2 * c.genome[Trait.Social]! * openness;
   if (world.rng.next() >= chance) return;
-  const known: number[] = [];
-  for (const key in c.mind!.lore) if (c.mind!.lore[key]! > 0) known.push(Number(key));
-  if (c.tribe !== pupil.tribe) describe(world, world.tribes.get(c.tribe)!, world.tribes.get(pupil.tribe)!);
+  const known = waysOf(world, c.mind!);
+  if (c.tribe !== pupil.tribe) {
+    describe(world, world.tribes.get(c.tribe)!, world.tribes.get(pupil.tribe)!);
+    parley(world, c, pupil);
+  }
   if (known.length === 0) return;
-  learn(world, pupil, known[world.rng.int(known.length)]!, 'heard');
+  learn(world, pupil, known[world.rng.int(known.length)]!.key, 'heard');
 }
 
 /** Strangers tell each other where on the island to find something, and what the land looks like there. */
@@ -153,11 +180,11 @@ export function notePlace(world: World, tribe: Tribe, material: number, tile: nu
 
 /** Called four times a year: doubts fade, so what failed once is tried again some day. */
 export function fade(m: Mind): void {
-  for (const k of Object.keys(m.lore)) {
-    const key = Number(k);
-    if (m.lore[key]! > 0) continue;
-    m.lore[key]! *= P.doubtMemory;
-    if (m.lore[key]! > -P.forgotten) delete m.lore[key];
+  const { lore } = m as { lore: Record<string, number> };
+  for (const key in lore) {
+    if (lore[key]! > 0) continue;
+    lore[key]! *= P.doubtMemory;
+    if (lore[key]! > -P.forgotten) delete lore[key];
   }
 }
 
@@ -167,10 +194,7 @@ export function recount(world: World): void {
   for (const c of world.creatures) {
     if (!c.mind || !c.alive) continue;
     const { lore } = world.tribes.get(c.tribe)!;
-    for (const k of Object.keys(c.mind.lore)) {
-      const key = Number(k);
-      if (c.mind.lore[key]! > 0) lore[key] = (lore[key] ?? 0) + 1;
-    }
+    for (const { key } of waysOf(world, c.mind)) lore[key] = (lore[key] ?? 0) + 1;
   }
   for (const t of world.tribes.values()) {
     for (const k of Object.keys(t.lore)) {

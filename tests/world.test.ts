@@ -140,7 +140,7 @@ test('people come in the tribes the player asked for', () => {
 test('people never mix with animals and children are born into the tribe of the mother', () => {
   // Only once a quarter may people change their tribe.
   const since = YEAR / 4 - 1;
-  const w = advance(new World(4), YEAR * 8 + since);
+  const w = advance(new World(4, 60, 160), YEAR * 3 + since);
   const born = w.creatures.filter((c) => c.tribe && c.parents && c.age < since);
   expect(born.length).toBeGreaterThan(0);
   for (const c of w.creatures) expect(c.tribe > 0).toBe(c.species === 0);

@@ -15,6 +15,15 @@ export interface Material {
   burn?: number;
   /** Heat at which metal runs out of it. */
   melt?: number;
+  /** How many times longer than a stick it burns. */
+  bulk?: number;
+  /** Long and heavy enough to build with. */
+  beam?: boolean;
+  /** Rooted in the ground: cannot be carried, a harder edge brings it down. */
+  stands?: boolean;
+  /** Leaves lines on what is `smooth`. */
+  marks?: boolean;
+  smooth?: boolean;
 }
 
 export const CONFIG = {
@@ -26,8 +35,9 @@ export const CONFIG = {
   },
 
   world: {
-    /** Side of the square map in tiles. */
-    size: 160,
+    /** Side of the square map in tiles: of a new world, and what the player may choose from. */
+    size: 224,
+    sizes: [160, 224, 288],
     /** Share of tiles above sea level. */
     landShare: 0.46,
     /** Share of land that is mountain. */
@@ -69,8 +79,11 @@ export const CONFIG = {
   },
 
   creatures: {
-    maxCount: 1600,
-    /** Diet range of each founding herd of plant eaters. */
+    /** The most creatures an island can hold, per tile of its map. */
+    maxPerTile: 0.0625,
+    /** One founding herd of plant eaters per this many tiles of the map. */
+    tilesPerHerd: 8500,
+    /** Diet ranges the founding herds take turns in. */
     founderGrazerDiets: [[0.05, 0.15], [0.15, 0.3], [0.3, 0.45]] as [number, number][],
     foundersPerHerd: 80,
     /** Hunters of one stock are spread over all herds, otherwise they would starve at once. */
@@ -79,6 +92,8 @@ export const CONFIG = {
     /** Least speed and vision of the founding hunters. */
     founderHunterSenses: [0.6, 0.8] as [number, number],
     thinkEveryTicks: 6,
+    /** How often those who are not alone count again who lives around them. */
+    countTicks: 30,
     /** A new feeding place must beat the current one by this factor. */
     targetLoyalty: 1.8,
     /** How strongly the diet gene draws towards grazing or hunting. */
@@ -150,10 +165,10 @@ export const CONFIG = {
 
   /** People are a kind of their own. What is not listed here works as in animals. */
   people: {
-    founders: 24,
-    maxFounders: 60,
+    founders: 40,
+    maxFounders: 120,
     minTribe: 3,
-    maxTribes: 6,
+    maxTribes: 10,
     /** Trait ranges of the first people: size, speed, vision, diet, curiosity, social, hue, tone. */
     traits: [[0.4, 0.6], [0.4, 0.6], [0.5, 0.7], [0.45, 0.55], [0.6, 0.85], [0.6, 0.85], [0, 1], [0.2, 0.8]] as [number, number][],
     size: [1, 1.5],
@@ -175,7 +190,7 @@ export const CONFIG = {
     /** Hunters rather pick a loner: each tribesman makes the target look this much further away. */
     deterrence: 0.8,
     /** Things a person can carry. */
-    bag: 4,
+    bag: 5,
     /** Energy of a thing whose nutrition is 1. */
     foodEnergy: 220,
     /** Hungrier than this share a person looks for known food; hungrier than `desperate` tries the unknown. */
@@ -185,11 +200,32 @@ export const CONFIG = {
     poisonHarm: 0.55,
     /** Ticks a trial or a piece of handiwork takes, and the rest after a trial in years. */
     workTicks: 50,
+    /** Ticks it takes to fell a tree with an edge of hardness 1, and to put logs in place. */
+    fellTicks: 80,
+    buildTicks: 100,
+    /** How much of a tree cover of 0 to 1 one felled tree was. */
+    felled: 0.35,
+    /** A sharp stick gets this many times more out of the same plants. */
+    digging: 1.3,
+    /** Logs in a finished house, the least that still give shelter, and those that rot in a quarter of a year. */
+    houseLogs: 6,
+    houseFrame: 3,
+    houseWear: 0.04,
+    /** People a house has room for: they do not feel crowded. */
+    houseRoom: 5,
+    /** But the land within `territory` feeds only so many more, however many houses stand there. */
+    houseRoomMost: 30,
+    /** A roof keeps the cold away this far, in tiles. */
+    houseReach: 1.8,
+    /** How far from where they are people go to build. */
+    buildReach: 16,
     /** Ticks it takes to eat something out of the hand. */
     eatTicks: 15,
     trialPauseYears: 0.5,
     /** How often, in ticks, people think over what they need and what they could try, whatever they are doing. */
-    planTicks: 60,
+    planTicks: 30,
+    /** How often the hungry look around for something better than grass. */
+    forageTicks: 12,
     /** Hurt worse than this, people rest instead of getting on with their plans. */
     fitForWork: 0.6,
     /** Chance to make fire by rubbing wood in ordinary weather. */
@@ -214,7 +250,6 @@ export const CONFIG = {
     forgotten: 0.12,
     /** Chance per look around to teach someone within `talkRange` tiles; strangers are told less. */
     teachChance: 0.03,
-    strangerTalk: 0.25,
     talkRange: 3,
     /** Share of the sight range that ends up on the map. */
     mapping: 0.4,
@@ -238,16 +273,42 @@ export const CONFIG = {
     fewest: 4,
   },
 
+  /** Tribes and their agreements: passage, help, friendship, alliance. The first two are given by word, the others signed. */
+  diplomacy: {
+    /** Trust of -100 to 100 needed for each step, by number of the pact. */
+    trustFor: [0, 10, 25, 45, 70],
+    /** An agreement ends when trust falls this far below what it took. */
+    slack: 20,
+    /** Least time between two steps. */
+    patienceYears: 2,
+    /** What a talk of people who do not trust each other yet, a common child and a theft seen by its owner change. */
+    talk: 2,
+    child: 5,
+    offence: 2,
+    /** How far owners see who takes something on their land, in tiles. */
+    watchful: 8,
+    /** Share of trust or resentment left after a quarter of a year without news. */
+    cooling: 0.985,
+    /** How long a signed treaty holds, and how long before its end it can be renewed. */
+    termYears: 30,
+    renewYears: 10,
+    /** Trust between a tribe and the one it split from; of its other acquaintances it takes over a share. */
+    kinship: 30,
+    inherited: 0.5,
+    /** How freely people of two tribes tell each other what they know, by number of the pact; 1 is as among their own. */
+    openness: [0.25, 0.35, 0.6, 1, 1],
+  },
+
   /**
    * What things are made of. People do not see these numbers, they find out by trying.
    * What is not listed is absent: such a thing cannot be eaten, does not burn and so on.
    */
   materials: {
-    stone: { hardness: 0.5, flakes: true },
+    stone: { hardness: 0.5, flakes: true, smooth: true },
     flint: { hardness: 0.65, flakes: true },
     wood: { hardness: 0.2, shaft: true, burn: 6 },
-    bone: { hardness: 0.35, flakes: true },
-    coal: { hardness: 0.15, burn: 10 },
+    bone: { hardness: 0.35, flakes: true, smooth: true },
+    coal: { hardness: 0.15, burn: 10, marks: true },
     ore: { hardness: 0.45, sparks: true, melt: 9 },
     iron: { hardness: 1, flakes: true },
     meat: { hardness: 0, food: 0.8 },
@@ -257,6 +318,8 @@ export const CONFIG = {
     brownMushroom: { hardness: 0, food: 0.55 },
     redMushroom: { hardness: 0, food: 0.55 },
     root: { hardness: 0.05, food: 0.6 },
+    log: { hardness: 0.3, burn: 6, bulk: 3, beam: true },
+    tree: { hardness: 0.3, stands: true },
   } satisfies Record<string, Material>,
 
   finds: {

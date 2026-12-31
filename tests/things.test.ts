@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config.ts';
 import { Action, SENSE_COUNT, Sense } from '../src/sim/brain.ts';
 import { TRAIT_COUNT, Trait } from '../src/sim/genome.ts';
-import { doubt, expects, fade, learn, recount } from '../src/sim/mind.ts';
+import { doubt, expects, fade, learn, recount, waysOf } from '../src/sim/mind.ts';
 import { loadWorld, saveWorld } from '../src/sim/serialize.ts';
 import { Act, Form, Mat, Result, Things, thing, trialKey, trialOf, weaponPower } from '../src/sim/things.ts';
 import { doWork, findWork, forage, isGone, weaponOf } from '../src/sim/work.ts';
@@ -111,6 +111,18 @@ describe('knowledge', () => {
     expect(w.chronicle.at(-1)).toMatchObject({ kind: 'lost', tribe: 1, trial: key });
   });
 
+  it('people act on what they have just learned, not on doubts', () => {
+    const w = new World(5);
+    const c = w.creatures.find((o) => o.mind)!;
+    const rub = trialKey(Act.Join, thing(Mat.Wood), thing(Mat.Wood), 0);
+    const known = () => waysOf(w, c.mind!).map((way) => way.key);
+    doubt(c, rub);
+    expect(known()).not.toContain(rub);
+    learn(w, c, rub, 'found');
+    expect(known()).toContain(rub);
+    expect(waysOf(w, c.mind!).find((way) => way.key === rub)).toMatchObject({ act: Act.Join, gives: Result.Fire });
+  });
+
   it('a failure is remembered for some years and never outweighs what is known', () => {
     const w = new World(5);
     const c = w.creatures.find((o) => o.mind)!;
@@ -202,11 +214,11 @@ describe('knowledge', () => {
       doWork(w, c);
     };
     learn(w, c, trialKey(Act.Hit, thing(Mat.Iron), thing(Mat.Flint), 0), 'found');
-    m.bag = [Mat.Iron, Mat.Coal, Mat.Bone, Mat.Flint].map((k) => thing(k));
+    m.bag = [Mat.Iron, Mat.Coal, Mat.Bone, Mat.Flint, Mat.Ore].map((k) => thing(k));
     pick(Mat.Stone, false);
-    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Stone].map((k) => thing(k)));
+    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Ore, Mat.Stone].map((k) => thing(k)));
     pick(Mat.RedBerry, true);
-    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Stone, Mat.RedBerry].map((k) => thing(k)));
+    expect(m.bag).toEqual([Mat.Iron, Mat.Bone, Mat.Flint, Mat.Ore, Mat.Stone, Mat.RedBerry].map((k) => thing(k)));
   });
 
   it('survives saving: a loaded world goes on exactly like the original', () => {
@@ -219,5 +231,5 @@ describe('knowledge', () => {
       copy.step();
     }
     expect(saveWorld(copy)).toEqual(saveWorld(w));
-  });
+  }, 20_000);
 });

@@ -31,6 +31,8 @@ interface Chunk {
   /** Fingerprint of the tiles at drawing time. */
   look: number;
   lastUsed: number;
+  /** When it was drawn, in ms. */
+  drawnAt: number;
 }
 
 /**
@@ -57,7 +59,8 @@ export class MapLayer {
     for (let i = 0; i < this.looks.length; i++) this.refreshLook(i);
   }
 
-  draw(ctx: CanvasRenderingContext2D, camera: Camera, dpr: number, budgetMs: number): void {
+  /** Drawing anew may take `budgetMs`; what is drawn already stays as it is for at least `pause` seconds. */
+  draw(ctx: CanvasRenderingContext2D, camera: Camera, dpr: number, budgetMs: number, pause = 0): void {
     this.frame++;
     // Re-check a slice of the map each frame; the whole map takes about a third of a second.
     for (let k = 0; k < 5; k++) {
@@ -83,7 +86,7 @@ export class MapLayer {
         if (this.blank[index]) continue;
         const key = index * DETAIL.length + DETAIL.indexOf(detail);
         let chunk = this.chunks.get(key);
-        const stale = !chunk || chunk.look !== this.looks[index];
+        const stale = !chunk || (chunk.look !== this.looks[index] && started - chunk.drawnAt > pause * 1000);
         if (stale && performance.now() - started < budgetMs) {
           chunk = this.paint(cx, cy, detail, chunk);
           this.chunks.set(key, chunk);
@@ -159,7 +162,7 @@ export class MapLayer {
     ctx.globalCompositeOperation = 'destination-in';
     this.paintKnownMask(ctx, cx, cy);
     ctx.restore();
-    return { canvas, detail, look: this.looks[cy * this.perSide + cx]!, lastUsed: this.frame };
+    return { canvas, detail, look: this.looks[cy * this.perSide + cx]!, lastUsed: this.frame, drawnAt: performance.now() };
   }
 
   /** One pixel per tile, stretched: reads as watercolour bleeding between areas. */
