@@ -1,4 +1,4 @@
-import { CONFIG } from '../config.ts';
+import { CONFIG, type Material } from '../config.ts';
 import { hash2 } from './rng.ts';
 
 /** Materials in the order of CONFIG.materials. */
@@ -6,7 +6,8 @@ export const Mat = {
   Stone: 0, Flint: 1, Wood: 2, Bone: 3, Coal: 4, Ore: 5, Iron: 6, Meat: 7,
   RedBerry: 8, BlueBerry: 9, WhiteBerry: 10, BrownMushroom: 11, RedMushroom: 12, Root: 13,
 } as const;
-const PROPERTIES = Object.values(CONFIG.materials);
+const PROPERTIES: Material[] = Object.values(CONFIG.materials);
+const propertiesOf = (t: number) => PROPERTIES[materialOf(t)]!;
 
 /** What was made of the material. Edge: struck sharp. Hafted: an edge on a shaft. */
 export const Form = { Raw: 0, Edge: 1, Hafted: 2, Cooked: 3 } as const;
@@ -43,16 +44,20 @@ export function trialOf(key: number): Trial {
 /** Strength of a thing in a fight, 0 for what is no weapon. */
 export function weaponPower(t: number): number {
   const form = formOf(t);
-  const { hardness } = PROPERTIES[materialOf(t)]!;
+  const { hardness } = propertiesOf(t);
   return form === Form.Edge ? hardness * 0.4 : form === Form.Hafted ? hardness : 0;
 }
 
 export function hardness(t: number): number {
-  return PROPERTIES[materialOf(t)]!.hardness;
+  return propertiesOf(t).hardness;
 }
 
 export function burnHeat(t: number): number {
-  return formOf(t) === Form.Raw ? PROPERTIES[materialOf(t)]!.burn : 0;
+  return formOf(t) === Form.Raw ? (propertiesOf(t).burn ?? 0) : 0;
+}
+
+function isShaft(t: number): boolean {
+  return formOf(t) === Form.Raw && propertiesOf(t).shaft === true;
 }
 
 /** The laws of matter in one world. Nobody inside the world can read them, only try. */
@@ -69,7 +74,7 @@ export class Things {
   foodOf(t: number): number {
     const form = formOf(t);
     if (form !== Form.Raw && form !== Form.Cooked) return 0;
-    return PROPERTIES[materialOf(t)]!.food * (form === Form.Cooked ? CONFIG.finds.cookedFood : 1);
+    return (propertiesOf(t).food ?? 0) * (form === Form.Cooked ? CONFIG.finds.cookedFood : 1);
   }
 
   poisonOf(t: number): number {
@@ -86,32 +91,31 @@ export class Things {
 
   private heated(t: number, heat: number): number {
     if (formOf(t) !== Form.Raw) return Result.Nothing;
-    const p = PROPERTIES[materialOf(t)]!;
-    if (p.burn > 0) return Result.Fuel;
-    if (p.melt > 0 && heat >= p.melt) return thing(Mat.Iron);
-    return p.food > 0 ? thing(materialOf(t), Form.Cooked) : Result.Nothing;
+    const { burn, melt, food } = propertiesOf(t);
+    if (burn) return Result.Fuel;
+    if (melt && heat >= melt) return thing(Mat.Iron);
+    return food ? thing(materialOf(t), Form.Cooked) : Result.Nothing;
   }
 
   private struck(a: number, b: number): number {
     const [hard, soft] = hardness(a) >= hardness(b) ? [a, b] : [b, a];
-    // Ore throws sparks when struck with flint or iron.
-    if (materialOf(soft) === Mat.Ore && hardness(hard) >= 0.6) return Result.Fire;
+    if (propertiesOf(soft).sparks && hardness(hard) >= 0.6) return Result.Fire;
     // A blow splits what is not much harder than the hammer. The harder of the two gives the better edge.
     for (const [target, hammer] of [[hard, soft], [soft, hard]] as const) {
-      if (formOf(target) === Form.Raw && PROPERTIES[materialOf(target)]!.flakes && hardness(hammer) >= hardness(target) * 0.6) {
+      if (formOf(target) === Form.Raw && propertiesOf(target).flakes && hardness(hammer) >= hardness(target) * 0.6) {
         return thing(materialOf(target), Form.Edge);
       }
     }
-    // An edge sharpens a soft stick.
-    if (soft === thing(Mat.Wood) && formOf(hard) === Form.Edge) return thing(Mat.Wood, Form.Edge);
+    // A harder edge sharpens a stick.
+    if (isShaft(soft) && formOf(hard) === Form.Edge && hardness(hard) > hardness(soft)) return thing(materialOf(soft), Form.Edge);
     return Result.Nothing;
   }
 
   private joined(a: number, b: number): number {
-    const wood = thing(Mat.Wood);
-    if (a === wood && b === wood) return Result.Fire;
-    const head = a === wood ? b : b === wood ? a : -1;
-    if (head < 0 || formOf(head) !== Form.Edge || materialOf(head) === Mat.Wood) return Result.Nothing;
+    // Two dry sticks rubbed against each other take fire.
+    if (isShaft(a) && isShaft(b)) return burnHeat(a) && burnHeat(b) ? Result.Fire : Result.Nothing;
+    const [shaft, head] = isShaft(a) ? [a, b] : [b, a];
+    if (!isShaft(shaft) || formOf(head) !== Form.Edge || hardness(head) <= hardness(shaft)) return Result.Nothing;
     return thing(materialOf(head), Form.Hafted);
   }
 }

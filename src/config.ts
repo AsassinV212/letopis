@@ -1,4 +1,22 @@
 /** Every balance parameter of the simulation lives in this file. */
+/** Hidden properties of a material. Poison is not here: it differs from island to island. */
+export interface Material {
+  /** 0 is a berry, 1 is iron. */
+  hardness: number;
+  /** A blow splits an edge off it. */
+  flakes?: boolean;
+  /** Throws sparks when something hard strikes it. */
+  sparks?: boolean;
+  /** Long and straight enough for a handle. */
+  shaft?: boolean;
+  /** Nutrition. */
+  food?: number;
+  /** Heat of the fire it feeds. */
+  burn?: number;
+  /** Heat at which metal runs out of it. */
+  melt?: number;
+}
+
 export const CONFIG = {
   time: {
     ticksPerSecond: 30,
@@ -202,24 +220,24 @@ export const CONFIG = {
 
   /**
    * What things are made of. People do not see these numbers, they find out by trying.
-   * flakes: can be struck into an edge. burn: heat of its fire. melt: heat it needs to melt. 0 means no.
+   * What is not listed is absent: such a thing cannot be eaten, does not burn and so on.
    */
   materials: {
-    stone: { hardness: 0.5, flakes: true, food: 0, burn: 0, melt: 0 },
-    flint: { hardness: 0.65, flakes: true, food: 0, burn: 0, melt: 0 },
-    wood: { hardness: 0.2, flakes: false, food: 0, burn: 6, melt: 0 },
-    bone: { hardness: 0.35, flakes: true, food: 0, burn: 0, melt: 0 },
-    coal: { hardness: 0.3, flakes: false, food: 0, burn: 10, melt: 0 },
-    ore: { hardness: 0.45, flakes: false, food: 0, burn: 0, melt: 9 },
-    iron: { hardness: 1, flakes: true, food: 0, burn: 0, melt: 0 },
-    meat: { hardness: 0, flakes: false, food: 0.8, burn: 0, melt: 0 },
-    redBerry: { hardness: 0, flakes: false, food: 0.45, burn: 0, melt: 0 },
-    blueBerry: { hardness: 0, flakes: false, food: 0.45, burn: 0, melt: 0 },
-    whiteBerry: { hardness: 0, flakes: false, food: 0.5, burn: 0, melt: 0 },
-    brownMushroom: { hardness: 0, flakes: false, food: 0.55, burn: 0, melt: 0 },
-    redMushroom: { hardness: 0, flakes: false, food: 0.55, burn: 0, melt: 0 },
-    root: { hardness: 0.05, flakes: false, food: 0.6, burn: 0, melt: 0 },
-  },
+    stone: { hardness: 0.5, flakes: true },
+    flint: { hardness: 0.65, flakes: true },
+    wood: { hardness: 0.2, shaft: true, burn: 6 },
+    bone: { hardness: 0.35, flakes: true },
+    coal: { hardness: 0.15, burn: 10 },
+    ore: { hardness: 0.45, sparks: true, melt: 9 },
+    iron: { hardness: 1, flakes: true },
+    meat: { hardness: 0, food: 0.8 },
+    redBerry: { hardness: 0, food: 0.45 },
+    blueBerry: { hardness: 0, food: 0.45 },
+    whiteBerry: { hardness: 0, food: 0.5 },
+    brownMushroom: { hardness: 0, food: 0.55 },
+    redMushroom: { hardness: 0, food: 0.55 },
+    root: { hardness: 0.05, food: 0.6 },
+  } satisfies Record<string, Material>,
 
   finds: {
     /** Tiles come in patches of this side; a patch holds one kind of thing. */

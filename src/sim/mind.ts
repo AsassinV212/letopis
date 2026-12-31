@@ -131,7 +131,10 @@ export function recount(world: World): void {
   for (const c of world.creatures) {
     if (!c.mind || !c.alive) continue;
     const { lore } = world.tribes.get(c.tribe)!;
-    for (const k in c.mind.lore) if (c.mind.lore[k]! > 0) lore[k as unknown as number] = (lore[k as unknown as number] ?? 0) + 1;
+    for (const k of Object.keys(c.mind.lore)) {
+      const key = Number(k);
+      if (c.mind.lore[key]! > 0) lore[key] = (lore[key] ?? 0) + 1;
+    }
   }
   for (const t of world.tribes.values()) {
     for (const k of Object.keys(t.lore)) {

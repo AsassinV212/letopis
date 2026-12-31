@@ -47,6 +47,16 @@ describe('things', () => {
     }
   });
 
+  it('two things give the same result in either order', () => {
+    const things = new Things(1);
+    const all = Object.values(Mat).flatMap((m) => Object.values(Form).map((form) => thing(m, form)));
+    for (const act of [Act.Hit, Act.Join]) {
+      for (const a of all) {
+        for (const b of all) expect(things.result({ act, a, b, heat: 0 })).toBe(things.result({ act, a: b, b: a, heat: 0 }));
+      }
+    }
+  });
+
   it('a harder head makes a better weapon, a shaft makes it better still', () => {
     const power = (m: number, form: number) => weaponPower(thing(m, form));
     expect(power(Mat.Iron, Form.Hafted)).toBeGreaterThan(power(Mat.Flint, Form.Hafted));

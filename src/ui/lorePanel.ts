@@ -8,7 +8,7 @@ import { el } from './dom.ts';
 import { MILESTONES, factText } from './words.ts';
 
 const SHOWN = 60;
-const HOW: Record<Entry['kind'], string> = { found: 'Открытие', heard: 'Узнали от соседей', lost: 'Забыто' };
+const HOW: Record<Entry['kind'], string> = { found: 'Открытие', heard: 'Узнали от соседей', lost: 'Утрачено' };
 
 /** Who knows what, and how it came about. */
 export class LorePanel {
