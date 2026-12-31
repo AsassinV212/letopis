@@ -27,7 +27,7 @@ export interface Settlement {
 }
 
 const STARTS = ['Ар', 'Бе', 'Да', 'Ил', 'Ка', 'Ло', 'Ма', 'На', 'Ор', 'Ра', 'Са', 'Та', 'Ур', 'Эн', 'Ве', 'Ми', 'Со'];
-const MIDS = ['ва', 'ди', 'ко', 'ле', 'ми', 'ра', 'ти', 'ша', 'ю', 'ло', 'ри', 'на'];
+const MIDS = ['ва', 'ди', 'ко', 'ле', 'ми', 'ра', 'ти', 'ша', 'ни', 'ло', 'ри', 'на'];
 /** People call a place after what is around it. */
 const ENDS: Record<number, string[]> = {
   [Biome.Beach]: ['брег', 'мыс', 'мор'],
@@ -51,7 +51,7 @@ function endings(terrain: Terrain, x: number, y: number): string[] {
 }
 
 /** Syllables sometimes fall together into words nobody would live in. */
-const AWKWARD = /^(Калека|Урюка)/;
+const AWKWARD = /^(Калека|Кало|Како)/;
 
 function nameFor(world: World, x: number, y: number): string {
   const ends = endings(world.terrain, x, y);
