@@ -79,7 +79,7 @@ export class SettlersForm {
       let row = this.rows.children[i];
       if (!row) {
         const swatch = el('span', { className: 'swatch' });
-        swatch.style.background = cloak(i + 1);
+        swatch.style.background = cloak(i);
         const less = button('−', () => this.change(i, -1));
         const more = button('+', () => this.change(i, 1));
         less.setAttribute('aria-label', `Убрать человека из племени ${i + 1}`);

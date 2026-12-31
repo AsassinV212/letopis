@@ -1,6 +1,5 @@
 import { CONFIG } from '../config.ts';
 import { pelt } from '../render/creatures.ts';
-import { cloak } from '../render/people.ts';
 import { Trait } from '../sim/genome.ts';
 import type { World } from '../sim/world.ts';
 import { LineChart } from './chart.ts';
@@ -40,18 +39,14 @@ export class WorldPanel {
   private readonly population = new LineChart('Численность по годам', 150, (v) => String(Math.round(v)));
   private readonly genes: { trait: number; chart: LineChart; value: HTMLElement }[] = [];
   private readonly speciesList = el('ul', { className: 'list' });
-  private readonly tribeList = el('ul', { className: 'list' });
-  private readonly noTribes = el('p', { className: 'muted' }, 'Людей на острове нет. Поселить племя можно во вкладке «Бог».');
   private readonly table = el('tbody');
   private readonly details: HTMLDetailsElement;
   private readonly onSpecies: (id: number) => void;
-  private readonly onTribe: (id: number) => void;
 
-  constructor(onSpecies: (id: number) => void, onTribe: (id: number) => void) {
+  constructor(onSpecies: (id: number) => void) {
     this.onSpecies = onSpecies;
-    this.onTribe = onTribe;
     const list = el('dl', { className: 'facts' });
-    for (const name of ['Людей', 'Животных', 'Видов животных', 'Старшее поколение', 'Разведано суши', 'Родилось', 'Умерло']) {
+    for (const name of ['Людей', 'Племён', 'Животных', 'Видов животных', 'Старшее поколение', 'Разведано суши', 'Родилось', 'Умерло']) {
       const dd = el('dd');
       this.facts.set(name, dd);
       list.append(el('dt', {}, name), dd);
@@ -71,9 +66,6 @@ export class WorldPanel {
     this.root = el(
       'section', {},
       list,
-      el('h3', {}, 'Племена'),
-      this.tribeList,
-      this.noTribes,
       el('h3', {}, 'Численность'),
       el('div', { className: 'legend' }, ...GROUPS.map((g) => {
         const mark = el('i');
@@ -100,6 +92,7 @@ export class WorldPanel {
     const set = (name: string, value: string) => setText(this.facts.get(name)!, value);
     const people = world.creatures.reduce((sum, c) => sum + (c.tribe ? 1 : 0), 0);
     set('Людей', String(people));
+    set('Племён', String([...world.tribes.values()].filter((t) => t.count > 0).length));
     set('Животных', String(world.creatures.length - people));
     set('Видов животных', String(species.length));
     set('Старшее поколение', String(generation));
@@ -121,9 +114,6 @@ export class WorldPanel {
     this.fillList(this.speciesList, this.onSpecies, species.slice(0, 12).map((s) => ({
       id: s.id, color: pelt(s.centre[Trait.Hue]!, s.centre[Trait.Tone]!), name: `${s.name}, ${dietWord(s.centre[Trait.Diet]!)}`, count: s.count,
     })));
-    const tribes = [...world.tribes.values()].filter((t) => t.count > 0).sort((a, b) => b.count - a.count || a.id - b.id);
-    this.fillList(this.tribeList, this.onTribe, tribes.map((t) => ({ id: t.id, color: cloak(t.id), name: t.name, count: t.count })));
-    this.noTribes.hidden = tribes.length > 0;
   }
 
   /** Reuses rows so that a click is not lost when the numbers change under the cursor. */

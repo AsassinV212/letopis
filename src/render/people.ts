@@ -8,19 +8,21 @@ import type { Pose } from './creatures.ts';
 import { INK } from './palette.ts';
 import { thingColor } from './things.ts';
 
-/** Dyes for the cloaks: every tribe has its own. */
-const CLOAKS = ['#a4472f', '#3f6e8c', '#c08a2c', '#5d7a3c', '#7c5388', '#3d7f74', '#8a5a34', '#5b5f7a'];
+/** Dyes for the cloaks: every tribe has its own. As many as `DYES` in the simulation. */
+const CLOAKS = [
+  '#a4472f', '#3f6e8c', '#c08a2c', '#5d7a3c', '#7c5388', '#3d7f74', '#c47a86', '#5b5f7a', '#8a5a34', '#a3a83c', '#6b2f4a', '#3a3431',
+];
 const SKINS = ['#e2b88c', '#c99767', '#a87447', '#7d5231'];
 const HAIR = ['#2c1b10', '#4b2f1a', '#7a4a22', '#8f8272'];
 
-export function cloak(tribe: number): string {
-  return CLOAKS[(tribe - 1) % CLOAKS.length]!;
+export function cloak(dye: number): string {
+  return CLOAKS[dye]!;
 }
 
 /** From afar: a cloak and a head. `height` is the full height in pixels, (x, y) the middle of the body. */
-export function drawPersonFigure(ctx: CanvasRenderingContext2D, c: Creature, x: number, y: number, height: number): void {
+export function drawPersonFigure(ctx: CanvasRenderingContext2D, c: Creature, dye: string, x: number, y: number, height: number): void {
   const h = height * 0.5;
-  ctx.fillStyle = cloak(c.tribe);
+  ctx.fillStyle = dye;
   ctx.beginPath();
   ctx.moveTo(x - h * 0.6, y + h);
   ctx.quadraticCurveTo(x - h * 0.42, y - h * 0.35, x, y - h * 0.4);
@@ -64,7 +66,7 @@ function drawWeapon(ctx: CanvasRenderingContext2D, weapon: number, x: number, y:
 }
 
 /** Close up: a person in a tribal cloak, built by the genome. */
-export function drawPersonSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pose, x: number, y: number, height: number): void {
+export function drawPersonSketch(ctx: CanvasRenderingContext2D, c: Creature, dye: string, pose: Pose, x: number, y: number, height: number): void {
   const g = c.genome;
   const child = c.age < c.maturity;
   const old = c.age > c.lifespan * 0.75;
@@ -73,7 +75,6 @@ export function drawPersonSketch(ctx: CanvasRenderingContext2D, c: Creature, pos
   const line = Math.max(0.012, 1.1 / height);
   const skin = SKINS[Math.floor(g[Trait.Tone]! * 3.99)]!;
   const hair = old ? HAIR[3]! : HAIR[Math.floor(g[Trait.Hue]! * 2.99)]!;
-  const dye = cloak(c.tribe);
   const wide = 0.13 + 0.05 * g[Trait.Size]!;
   const head = child ? 0.135 : 0.105;
   const hip = 0.16;

@@ -3,7 +3,7 @@ import { Action, type ActionId } from './brain.ts';
 import { maxEnergy, type Creature } from './creature.ts';
 import { isPlant } from './finds.ts';
 import { Trait } from './genome.ts';
-import { doubt, expects, learn, loreKey, witness, type Job, type Mind } from './mind.ts';
+import { doubt, expects, learn, loreKey, notePlace, witness, type Job, type Mind } from './mind.ts';
 import { Act, Form, Mat, Result, burnHeat, formOf, hardness, materialOf, thing, trialOf, usedUp, weaponPower, type ActId } from './things.ts';
 import type { Hearth, World } from './world.ts';
 
@@ -145,8 +145,30 @@ function lookAround(world: World, c: Creature): Map<number, number> {
       }
     }
   }
-  for (const [m, i] of seen) c.mind!.places[m] = i;
+  const tribe = world.tribes.get(c.tribe)!;
+  for (const [m, i] of seen) {
+    c.mind!.places[m] = i;
+    notePlace(world, tribe, m, i);
+  }
   return seen;
+}
+
+/** Where to find a material: the place this person remembers, else the one marked on the map of the tribe if it is not too far. */
+function placeOf(world: World, c: Creature, material: number): number | undefined {
+  const own = c.mind!.places[material];
+  if (own !== undefined) return own;
+  const tile = world.tribes.get(c.tribe)!.places[material];
+  if (tile === undefined) return undefined;
+  const n = world.terrain.size;
+  const reach = c.speed * YEAR * 0.4;
+  return squared((tile % n) + 0.5 - c.x, Math.floor(tile / n) + 0.5 - c.y) < reach * reach ? tile : undefined;
+}
+
+/** Nothing is there, or no way leads there: strike the place out. */
+function forgetPlace(world: World, c: Creature, material: number, tile: number): void {
+  delete c.mind!.places[material];
+  const { places } = world.tribes.get(c.tribe)!;
+  if (places[material] === tile) delete places[material];
 }
 
 function takeFrom(world: World, material: number, tile: number, trial: boolean): Job {
@@ -166,7 +188,7 @@ function stepTowards(world: World, c: Creature, goal: number, depth = 0): Job | 
   const m = c.mind!;
   if (depth > 5) return null;
   if (goal >= 0 && formOf(goal) === Form.Raw) {
-    const tile = m.places[materialOf(goal)];
+    const tile = placeOf(world, c, materialOf(goal));
     if (tile !== undefined) return takeFrom(world, materialOf(goal), tile, false);
   }
   for (const k in m.lore) {
@@ -207,7 +229,7 @@ function feedFire(world: World, c: Creature, hearth: Hearth, heat: number): Job 
     if (burnHeat(a) < heat) continue;
     let gain = burnTicks(a);
     if (!m.bag.includes(a)) {
-      const tile = m.places[materialOf(a)];
+      const tile = placeOf(world, c, materialOf(a));
       if (tile === undefined) continue;
       gain -= (2 * Math.sqrt(squared((tile % n) + 0.5 - c.x, Math.floor(tile / n) + 0.5 - c.y))) / c.speed;
     }
@@ -218,7 +240,7 @@ function feedFire(world: World, c: Creature, hearth: Hearth, heat: number): Job 
   }
   if (best < 0) return null;
   if (m.bag.includes(best)) return workHere(world, c, Act.Heat, best, -1, false, hearth);
-  return takeFrom(world, materialOf(best), m.places[materialOf(best)]!, false);
+  return takeFrom(world, materialOf(best), placeOf(world, c, materialOf(best))!, false);
 }
 
 /** Night and frost make people want a fire, if they know how to make one. */
@@ -333,9 +355,10 @@ export function cutPiece(world: World, c: Creature, carcass: { meat: number }): 
 }
 
 /** The way is blocked or took too long. */
-export function giveUp(m: Mind): void {
-  if (m.job?.take) delete m.places[materialOf(m.job.a)];
-  m.job = null;
+export function giveUp(world: World, c: Creature): void {
+  const { job } = c.mind!;
+  if (job?.take) forgetPlace(world, c, materialOf(job.a), job.take.tile);
+  c.mind!.job = null;
 }
 
 export function wearWeapon(world: World, c: Creature): void {
@@ -373,7 +396,7 @@ export function doWork(world: World, c: Creature): void {
 function take(world: World, c: Creature, material: number, tile: number, food: boolean): void {
   const m = c.mind!;
   if (!hasThing(world, material, tile)) {
-    delete m.places[material];
+    forgetPlace(world, c, material, tile);
     return;
   }
   if (material === Mat.Wood) world.plants.trees[tile]! -= 0.03;

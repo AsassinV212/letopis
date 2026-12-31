@@ -16,8 +16,9 @@ const MAX_CACHED_PIXELS = 40_000_000;
 /** What the map needs to know about the living world. */
 export interface MapSource {
   terrain: Terrain;
-  /** 1 where the creatures have been. */
+  /** Above 0 where the land is charted, up to `memory` where it is fresh in memory. */
   known: Uint8Array;
+  memory: number;
   /** Tree cover 0..1. */
   trees: Float32Array;
   /** Grass and berries 0..1. */
@@ -39,17 +40,18 @@ interface Chunk {
 export class MapLayer {
   private readonly source: MapSource;
   private readonly perSide: number;
-  private readonly coast: Coast;
+  /** Follows from the terrain alone, so another map of the same island can use it. */
+  readonly coast: Coast;
   private readonly chunks = new Map<number, Chunk>();
   private readonly looks: Uint32Array;
   private readonly blank: Uint8Array;
   private scan = 0;
   private frame = 0;
 
-  constructor(source: MapSource) {
+  constructor(source: MapSource, coast?: Coast) {
     this.source = source;
     this.perSide = Math.ceil(source.terrain.size / CHUNK);
-    this.coast = buildCoast(source.terrain, CHUNK, this.perSide);
+    this.coast = coast ?? buildCoast(source.terrain, CHUNK, this.perSide);
     this.looks = new Uint32Array(this.perSide ** 2);
     this.blank = new Uint8Array(this.perSide ** 2);
     for (let i = 0; i < this.looks.length; i++) this.refreshLook(i);
@@ -122,7 +124,7 @@ export class MapLayer {
   }
 
   private refreshLook(index: number): void {
-    const { known, trees, herbs, terrain } = this.source;
+    const { known, memory, trees, herbs, terrain } = this.source;
     const n = terrain.size;
     const cx = (index % this.perSide) * CHUNK;
     const cy = Math.floor(index / this.perSide) * CHUNK;
@@ -133,7 +135,7 @@ export class MapLayer {
         const i = y * n + x;
         const k = known[i]!;
         any |= k;
-        const v = k ? 1 + treeLevel(trees[i]!) * 3 + herbLevel(herbs[i]!) : 0;
+        const v = k ? (treeLevel(trees[i]!) * 3 + herbLevel(herbs[i]!)) * 4 + freshness(k, memory) : 0;
         look = (Math.imul(look, 31) + v) >>> 0;
       }
     }
@@ -181,11 +183,12 @@ export class MapLayer {
   }
 
   private paintKnownMask(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
-    const { known, terrain } = this.source;
+    const { known, memory, terrain } = this.source;
     const n = terrain.size;
     this.stretch(ctx, cx, cy, (x, y, out) => {
-      const inside = x >= 0 && y >= 0 && x < n && y < n;
-      out[3] = inside && known[y * n + x] ? 255 : 0;
+      const k = x >= 0 && y >= 0 && x < n && y < n ? known[y * n + x]! : 0;
+      // Ink pales with the memory.
+      out[3] = k ? 90 + 55 * (freshness(k, memory) - 1) : 0;
     });
   }
 
@@ -408,6 +411,11 @@ export class MapLayer {
       }
     }
   }
+}
+
+/** 1 for land about to be forgotten, 4 for land seen lately. */
+function freshness(known: number, memory: number): number {
+  return Math.ceil((known / memory) * 4);
 }
 
 function treeLevel(v: number): number {

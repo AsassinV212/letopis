@@ -218,6 +218,24 @@ export const CONFIG = {
     talkRange: 3,
     /** Share of the sight range that ends up on the map. */
     mapping: 0.4,
+    /** A tribe forgets what the land looks like where none of them has been for this long. Up to 60. */
+    mapYears: 12,
+    /** How far around a place strangers describe it, in tiles. */
+    hearsay: 5,
+    /** Territory is counted in cells of this many tiles. */
+    landCell: 4,
+    /** Share of the hold on land kept per quarter of a year, and the hold from which land counts as lived on. */
+    landMemory: 0.85,
+    landClaim: 25,
+    /** How strongly people avoid strolling over the land of others. */
+    respect: 0.8,
+    /** People within this many tiles of each other, or of one in between, are one band. */
+    bandReach: 12,
+    /** A band of at least `newTribe` people that has lived apart this long becomes a tribe of its own. */
+    apartYears: 3,
+    newTribe: 6,
+    /** Fewer people than this join the strangers they live among. */
+    fewest: 4,
   },
 
   /**
