@@ -7,22 +7,36 @@ import { embody, growth, lifespanFor, maxEnergy, newState, type Creature } from 
 import { Trait, breed, founderGenome, randomStock, type Genome } from './genome.ts';
 import { Grid } from './grid.ts';
 import { addSample, takeSample, type Sample } from './history.ts';
+import { Finds } from './finds.ts';
 import { Knowledge } from './knowledge.ts';
+import { fade, newMind, recount, type Entry } from './mind.ts';
 import { Plants } from './plants.ts';
 import { Rng } from './rng.ts';
 import { SpeciesBook } from './species.ts';
 import { Biome, Terrain } from './terrain.ts';
+import { Things } from './things.ts';
+import { settle, tribeName, type Settlers, type Tribe } from './tribes.ts';
 
 const C = CONFIG.creatures;
+const P = CONFIG.people;
 const YEAR = CONFIG.time.ticksPerYear;
 
-export type DeathCause = 'hunger' | 'age' | 'hunted' | 'wounds' | 'fire' | 'player';
+export type DeathCause = 'hunger' | 'age' | 'hunted' | 'wounds' | 'fire' | 'poison' | 'player';
 
 export interface Carcass {
   id: number;
   x: number;
   y: number;
   meat: number;
+}
+
+/** A fire kept by people. */
+export interface Hearth {
+  x: number;
+  y: number;
+  /** Ticks it will still burn, and burn hot. */
+  fuel: number;
+  hot: number;
 }
 
 /** The whole simulation. Knows nothing about the browser. */
@@ -32,13 +46,20 @@ export class World {
   readonly plants: Plants;
   readonly climate = new Climate();
   readonly knowledge: Knowledge;
+  readonly things: Things;
+  readonly finds: Finds;
+  /** What the tribes discovered and forgot, oldest first. */
+  chronicle: Entry[] = [];
+  hearths: Hearth[] = [];
   readonly species: SpeciesBook;
   readonly rng: Rng;
   readonly grid: Grid<Creature>;
   readonly carcassGrid: Grid<Carcass>;
+  /** Every tribe that ever lived here, by id. */
+  readonly tribes = new Map<number, Tribe>();
   readonly byId = new Map<number, Creature>();
   readonly history: Sample[] = [];
-  readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, player: 0 };
+  readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, poison: 0, player: 0 };
   creatures: Creature[] = [];
   carcasses: Carcass[] = [];
   tick = 0;
@@ -47,19 +68,23 @@ export class World {
   private newborn: Creature[] = [];
   private pending: Command[] = [];
 
-  /** With `populate` false the world stays empty, ready to be filled from a save. */
-  constructor(seed: number, populate = true) {
+  /** With `settlers` null the world stays empty, ready to be filled from a save. */
+  constructor(seed: number, settlers: Settlers | null = P.founders) {
     this.seed = seed;
     this.rng = new Rng(seed);
     this.terrain = new Terrain(seed);
     this.plants = new Plants(this.terrain);
     this.knowledge = new Knowledge(this.terrain.size);
     this.species = new SpeciesBook(seed);
+    this.things = new Things(seed);
+    this.finds = new Finds(this.terrain, seed);
     this.grid = new Grid(this.terrain.size);
     this.carcassGrid = new Grid(this.terrain.size);
-    if (!populate) return;
+    if (settlers === null) return;
     this.plants.seed(this.rng);
-    this.placeFounders();
+    const herds = this.placeFounders();
+    this.placePeople(settlers, herds);
+    this.sweep();
     this.record();
   }
 
@@ -97,10 +122,41 @@ export class World {
     for (const k of this.carcasses) k.meat = k.meat * decay - 0.005;
     this.carcasses = this.carcasses.filter((k) => k.meat > C.meatLeftovers);
     this.sweep();
+    for (const h of this.hearths) {
+      h.fuel--;
+      h.hot--;
+    }
+    if (this.hearths.some((h) => h.fuel <= 0)) this.hearths = this.hearths.filter((h) => h.fuel > 0);
 
     this.tick++;
+    if (this.tick % (YEAR / 4) === 0) this.remember();
     if (this.tick % YEAR === 0) this.species.recentre(this.creatures);
     if (this.tick % (YEAR / CONFIG.history.samplesPerYear) === 0) this.record();
+  }
+
+  note(entry: Entry): void {
+    this.chronicle.push(entry);
+    if (this.chronicle.length > CONFIG.history.maxEntries) this.chronicle.shift();
+  }
+
+  lightHearth(x: number, y: number): void {
+    this.hearths.push({ x, y, fuel: P.hearthTicks, hot: 0 });
+  }
+
+  /** Memories fade, tribes find out what they have lost. */
+  private remember(): void {
+    this.finds.forgetOld(this.tick);
+    for (const c of this.creatures) if (c.mind) fade(c.mind);
+    recount(this);
+  }
+
+  private warmed(c: Creature): boolean {
+    for (const h of this.hearths) {
+      const dx = h.x - c.x;
+      const dy = h.y - c.y;
+      if (dx * dx + dy * dy < P.hearthReach * P.hearthReach) return true;
+    }
+    return false;
   }
 
   kill(c: Creature, cause: DeathCause): void {
@@ -108,7 +164,8 @@ export class World {
     c.alive = false;
     this.deaths[cause]++;
     this.byId.delete(c.id);
-    this.species.leave(c.species, this.tick);
+    if (c.tribe) this.tribes.get(c.tribe)!.count--;
+    else this.species.leave(c.species, this.tick);
     if (cause === 'player') return;
     const g = growth(c);
     this.carcasses.push({ id: this.nextId++, x: c.x, y: c.y, meat: C.meatPerMass * c.mass * g * g + Math.max(0, c.energy) * 0.5 });
@@ -121,12 +178,12 @@ export class World {
     const share = C.partnerCost * maxEnergy(father);
     mother.energy -= cost;
     father.energy -= share;
-    const pause = C.birthPauseYears * YEAR;
+    const pause = (mother.tribe ? P : C).birthPauseYears * YEAR;
     mother.pause = pause;
     father.pause = pause * 0.5;
     mother.children++;
     father.children++;
-    const child = this.settle(genome, mother.x, mother.y, mother.species);
+    const child = this.settle(genome, mother.x, mother.y, mother.species, mother.tribe);
     // Everything the parents gave stays with the child: a reserve for its first weeks.
     child.energy = cost + share;
     child.parents = [mother.id, father.id];
@@ -142,14 +199,17 @@ export class World {
     c.age++;
     if (c.pause > 0) c.pause--;
     if ((this.tick + c.id) % C.thinkEveryTicks === 0) {
+      if (c.mind) c.mind.warm = this.warmed(c);
       think(this, c);
-      this.knowledge.reveal(c.x, c.y, c.vision * 0.6);
+      if (c.tribe) this.knowledge.reveal(c.x, c.y, c.vision * P.mapping);
     }
     act(this, c);
+    if (!c.alive) return;
+    if (c.mind && c.mind.rest > 0) c.mind.rest--;
     const g = growth(c);
     const resting = c.action === Action.Rest;
     const fast = 1 - C.fasting * c.meatSkill * Math.max(0, 1 - c.energy / maxEnergy(c));
-    c.energy -= c.basal * g * (1 + cold / c.size) * (resting ? C.restSaving : 1) * fast;
+    c.energy -= c.basal * g * (1 + (c.mind?.warm ? 0 : cold) / c.size) * (resting ? C.restSaving : 1) * fast;
     if (c.health < 1 && c.energy > 0) c.health = Math.min(1, c.health + C.healPerTick * (resting ? 3 : 1));
     const tile = Math.floor(c.y) * this.terrain.size + Math.floor(c.x);
     if (this.plants.burning[tile]) {
@@ -172,24 +232,28 @@ export class World {
     addSample(this.history, takeSample(this.tick, this.creatures, this.species.listed().length));
   }
 
-  /** Gives a genome a body and a species. The caller adds it to `newborn`. */
-  private settle(genome: Genome, x: number, y: number, motherSpecies: number): Creature {
+  /** Gives a genome a body and a species or a tribe. The caller adds it to `newborn`. */
+  private settle(genome: Genome, x: number, y: number, motherSpecies: number, tribe = 0): Creature {
     const state = newState(this.nextId++, x, y);
-    state.lifespan = lifespanFor(genome, this.rng.next());
+    state.tribe = tribe;
+    state.lifespan = lifespanFor(genome, this.rng.next(), tribe > 0);
     const c = embody(state, genome);
-    const s = motherSpecies ? this.species.classify(genome, motherSpecies, this.tick) : this.species.create(genome, this.tick, 0);
-    c.species = s.id;
-    this.species.join(s);
+    if (tribe) {
+      c.mind = newMind();
+      this.tribes.get(tribe)!.count++;
+    } else {
+      const s = motherSpecies ? this.species.classify(genome, motherSpecies, this.tick) : this.species.create(genome, this.tick, 0);
+      c.species = s.id;
+      this.species.join(s);
+    }
     this.byId.set(c.id, c);
     return c;
   }
 
-  private placeFounders(): void {
+  /** Returns where the herds live. */
+  private placeFounders(): { x: number; y: number }[] {
     const n = this.terrain.size;
-    const home = this.terrain.landTiles.filter((i) => {
-      const b = this.terrain.biome[i];
-      return b === Biome.Meadow || b === Biome.Forest;
-    });
+    const home = this.homes();
     const herds = C.founderGrazerDiets.map((diet) => {
       const i = home[this.rng.int(home.length)]!;
       const place = { x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5 };
@@ -201,11 +265,51 @@ export class World {
     for (const t of [Trait.Speed, Trait.Vision]) pack[t] = Math.max(pack[t]!, this.rng.range(...C.founderHunterSenses));
     let species = 0;
     for (const { x, y } of herds) species = this.placeStock(x, y, C.huntersPerHerd, pack, 9, species);
-    this.sweep();
+    return herds;
+  }
+
+  /** Tiles where one can live. */
+  private homes(): number[] {
+    return this.terrain.landTiles.filter((i) => {
+      const b = this.terrain.biome[i];
+      return b === Biome.Meadow || b === Biome.Forest;
+    });
+  }
+
+  /** Tribes land away from each other and from the herds with their hunters. */
+  private placePeople(settlers: Settlers, taken: { x: number; y: number }[]): void {
+    const n = this.terrain.size;
+    const home = this.homes();
+    for (const size of settle(settlers, this.rng)) {
+      let best = { x: 0, y: 0 };
+      let bestDistance = -1;
+      for (let k = 0; k < 10; k++) {
+        const i = home[this.rng.int(home.length)]!;
+        const x = (i % n) + 0.5;
+        const y = Math.floor(i / n) + 0.5;
+        let nearest = Infinity;
+        for (const t of taken) nearest = Math.min(nearest, (t.x - x) * (t.x - x) + (t.y - y) * (t.y - y));
+        if (nearest > bestDistance) {
+          best = { x, y };
+          bestDistance = nearest;
+        }
+      }
+      taken.push(best);
+      this.foundTribe(best.x, best.y, size);
+    }
+  }
+
+  private foundTribe(x: number, y: number, size: number): void {
+    const id = this.tribes.size + 1;
+    this.tribes.set(id, { id, name: tribeName(id, this.seed), bornTick: this.tick, count: 0, lore: {} });
+    const traits = P.traits.map(([low, high]) => this.rng.range(low, high));
+    const from = this.newborn.length;
+    this.placeStock(x, y, size, traits, 3, 0, id);
+    for (const c of this.newborn.slice(from)) this.knowledge.reveal(c.x, c.y, c.vision * P.mapping);
   }
 
   /** Scatters relatives around a point. Returns their species. */
-  private placeStock(x: number, y: number, count: number, traits: readonly number[], spread: number, species = 0): number {
+  private placeStock(x: number, y: number, count: number, traits: readonly number[], spread: number, species = 0, tribe = 0): number {
     for (let k = 0; k < count && this.byId.size < C.maxCount; k++) {
       let px = x;
       let py = y;
@@ -218,7 +322,7 @@ export class World {
           break;
         }
       }
-      const c = this.settle(founderGenome(traits, this.rng), px, py, species);
+      const c = this.settle(founderGenome(traits, this.rng), px, py, species, tribe);
       species ||= c.species;
       c.age = Math.floor(this.rng.next() * c.lifespan * 0.6);
       c.energy = maxEnergy(c) * 0.8;
@@ -235,9 +339,12 @@ export class World {
         break;
       case 'spawn': {
         if (!this.terrain.isLand(c.x, c.y)) break;
-        const diets: Record<SpawnKind, [number, number]> = { grazer: [0.05, 0.25], hunter: [0.7, 0.9], random: [0, 1] };
+        if (c.kind === 'people') {
+          this.foundTribe(c.x, c.y, Math.max(P.minTribe, c.count));
+          break;
+        }
+        const diets: Record<Exclude<SpawnKind, 'people'>, [number, number]> = { grazer: [0.05, 0.25], hunter: [0.7, 0.9], random: [0, 1] };
         this.placeStock(c.x, c.y, c.count, randomStock(this.rng, diets[c.kind]), 3);
-        for (const b of this.newborn) this.knowledge.reveal(b.x, b.y, b.vision * 0.6);
         break;
       }
       case 'remove':

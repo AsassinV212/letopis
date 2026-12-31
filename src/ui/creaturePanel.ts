@@ -1,11 +1,15 @@
 import { CONFIG } from '../config.ts';
 import { drawSketch, type Pose } from '../render/creatures.ts';
 import { PAPER } from '../render/palette.ts';
+import { drawPersonSketch } from '../render/people.ts';
+import { drawThing } from '../render/things.ts';
 import { Action } from '../sim/brain.ts';
 import { maxEnergy, type Creature } from '../sim/creature.ts';
 import { Trait } from '../sim/genome.ts';
+import { personName } from '../sim/tribes.ts';
 import type { World } from '../sim/world.ts';
 import { button, el, meter, setText } from './dom.ts';
+import { capital, factText, jobText, thingName } from './words.ts';
 import { TRAIT_NAMES, dietWord } from './worldPanel.ts';
 
 const DOING: Record<number, string> = {
@@ -22,7 +26,7 @@ const DOING: Record<number, string> = {
 export class CreaturePanel {
   readonly root: HTMLElement;
   readonly follow: HTMLButtonElement;
-  private readonly empty = el('p', { className: 'muted' }, 'Нажмите на существо на карте, чтобы увидеть его карточку.');
+  private readonly empty = el('p', { className: 'muted' }, 'Нажмите на человека или животное на карте, чтобы увидеть его карточку.');
   private readonly body: HTMLElement;
   private readonly title = el('h2');
   private readonly status = el('p', { className: 'muted' });
@@ -31,6 +35,10 @@ export class CreaturePanel {
   private readonly energy = meter('Энергия');
   private readonly health = meter('Здоровье');
   private readonly genes = TRAIT_NAMES.map(([trait, name]) => ({ trait, view: meter(name) }));
+  private readonly bag = el('ul', { className: 'bag' });
+  private readonly lore = el('ul', { className: 'facts-known' });
+  private readonly doubts = el('p', { className: 'muted' });
+  private readonly mind = el('section', { className: 'mind' }, el('h3', {}, 'Несёт с собой'), this.bag, el('h3', {}, 'Знает'), this.lore, this.doubts);
   private readonly parents = el('div', { className: 'row' });
   private readonly onSelect: (id: number) => void;
   private shown: Creature | null = null;
@@ -50,6 +58,7 @@ export class CreaturePanel {
       this.title, this.status, this.portrait,
       el('div', { className: 'row' }, this.follow),
       this.energy.root, this.health.root, list,
+      this.mind,
       el('h3', {}, 'Гены, от 0 до 100'),
       ...this.genes.map((g) => g.view.root),
       this.parents,
@@ -69,19 +78,42 @@ export class CreaturePanel {
   update(world: World): void {
     const c = this.shown;
     if (!c) return;
-    setText(this.title, `${world.species.all.get(c.species)?.name ?? 'Исчезнувший вид'} № ${c.id}`);
-    setText(this.status, `${dietWord(c.genome[Trait.Diet]!)}, ${c.alive ? DOING[c.action]! : 'умерло'}`);
+    const tribe = world.tribes.get(c.tribe);
+    if (tribe) {
+      setText(this.title, `${personName(c.id, world.seed)}, племя ${tribe.name}`);
+      const job = c.mind?.job;
+      const busy = job && c.action === (job.food ? Action.Graze : Action.Explore);
+      setText(this.status, `Человек, ${!c.alive ? 'жизнь окончена' : busy ? jobText(job) : DOING[c.action]!}`);
+    } else {
+      setText(this.title, `${world.species.all.get(c.species)?.name ?? 'Исчезнувший вид'} № ${c.id}`);
+      setText(this.status, `${dietWord(c.genome[Trait.Diet]!)}, ${c.alive ? DOING[c.action]! : 'умерло'}`);
+    }
     const years = (ticks: number) => (ticks / CONFIG.time.ticksPerYear).toFixed(1).replace('.', ',');
     const set = (name: string, value: string) => setText(this.facts.get(name)!, value);
-    set('Возраст', `${years(c.age)}${c.age < c.maturity ? ', детёныш' : ''}`);
+    set('Возраст', `${years(c.age)}${c.age < c.maturity ? (c.tribe ? ', ребёнок' : ', детёныш') : ''}`);
     set('Поколение', String(c.generation));
     set('Потомков', String(c.children));
     set('Убито на охоте', String(c.kills));
     this.energy.set(c.alive ? c.energy / maxEnergy(c) : 0);
     this.health.set(c.alive ? c.health : 0);
     for (const g of this.genes) g.view.set(c.genome[g.trait]!);
+    this.showMind(world, c);
     this.showParents(world, c);
     this.paint(c);
+  }
+
+  private showMind(world: World, c: Creature): void {
+    this.mind.hidden = !c.mind;
+    if (!c.mind) return;
+    const { bag, lore } = c.mind;
+    const known = Object.keys(lore).map(Number).filter((k) => lore[k]! > 0);
+    const key = `${c.id}/${bag.join()}/${known.join()}`;
+    setText(this.doubts, `Проб без толку, которые ещё помнит: ${Object.keys(lore).length - known.length}`);
+    if (this.mind.dataset.key === key) return;
+    this.mind.dataset.key = key;
+    const nothing = (text: string) => el('li', { className: 'muted' }, text);
+    this.bag.replaceChildren(...(bag.length ? bag.map(thingItem) : [nothing('руки пусты')]));
+    this.lore.replaceChildren(...(known.length ? known.map((k) => el('li', {}, factText(world, k))) : [nothing('пока ничего, только пробует')]));
   }
 
   private showParents(world: World, c: Creature): void {
@@ -89,7 +121,7 @@ export class CreaturePanel {
     const key = alive.join();
     if (this.parents.dataset.key === key) return;
     this.parents.dataset.key = key;
-    this.parents.replaceChildren(...alive.map((id) => button(`Родитель № ${id}`, () => this.onSelect(id))));
+    this.parents.replaceChildren(...alive.map((id) => button(c.tribe ? `Родитель: ${personName(id, world.seed)}` : `Родитель № ${id}`, () => this.onSelect(id))));
   }
 
   private paint(c: Creature): void {
@@ -104,6 +136,16 @@ export class CreaturePanel {
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, w, h);
     const pose: Pose = { x: 0, y: 0, face: 1, stride: performance.now() / 160, moving: c.alive && c.hasTarget ? 1 : 0, seen: 0 };
-    drawSketch(ctx, c, pose, w * 0.47, h * 0.5, Math.min(w * 0.42, h * (0.62 + 0.25 * c.genome[Trait.Size]!)));
+    if (c.tribe) drawPersonSketch(ctx, c, pose, w * 0.5, h * 0.5, h * 0.88);
+    else drawSketch(ctx, c, pose, w * 0.47, h * 0.5, Math.min(w * 0.42, h * (0.62 + 0.25 * c.genome[Trait.Size]!)));
   }
+}
+
+function thingItem(t: number): HTMLElement {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  const icon = el('canvas', { width: 26 * dpr, height: 26 * dpr });
+  const ctx = icon.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+  drawThing(ctx, t, 13, 13, 9.5);
+  return el('li', {}, icon, el('span', {}, capital(thingName(t))));
 }

@@ -1,14 +1,19 @@
 import { CONFIG } from '../config.ts';
 import { hash2 } from '../sim/rng.ts';
 import type { Creature } from '../sim/creature.ts';
+import { thing } from '../sim/things.ts';
 import type { World } from '../sim/world.ts';
 import { Camera } from './camera.ts';
 import { bodyLength, drawFigure, drawSketch, type Pose } from './creatures.ts';
 import { MapLayer } from './mapLayer.ts';
 import { INK } from './palette.ts';
+import { drawPersonFigure, drawPersonSketch } from './people.ts';
 import { Parchment } from './parchment.ts';
+import { drawHearth, drawThing } from './things.ts';
 
 const SKETCH_FROM = 20;
+/** Pixels per tile from which things on the ground are drawn. */
+const FINDS_FROM = 11;
 
 /** Circle under the pointer while a god-mode tool is chosen. */
 export interface Brush {
@@ -62,6 +67,7 @@ export class Renderer {
     let best: Creature | null = null;
     let bestDistance = Infinity;
     for (const c of this.world.creatures) {
+      if (!this.isSeen(c)) continue;
       const p = this.poses.get(c.id) ?? c;
       const d = Math.hypot(this.camera.toScreenX(p.x) - sx, this.camera.toScreenY(p.y) - sy);
       if (d < Math.max(14, bodyLength(c, this.camera.scale) * 0.8) && d < bestDistance) {
@@ -72,6 +78,12 @@ export class Renderer {
     return best;
   }
 
+  /** Only what stands on charted land is on the map. */
+  isSeen(o: { x: number; y: number }): boolean {
+    const { knowledge, terrain } = this.world;
+    return knowledge.known[Math.floor(o.y) * terrain.size + Math.floor(o.x)] === 1;
+  }
+
   /** `dt` in real seconds, `speed` is the time multiplier (0 when paused). */
   draw(dt: number, speed: number): void {
     const { ctx, camera } = this;
@@ -80,10 +92,13 @@ export class Renderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.parchment.draw(ctx, camera);
     this.map.draw(ctx, camera, this.dpr, 7);
+    this.drawFinds();
     this.drawCarcasses();
+    this.drawHearths();
     this.drawCreatures(dt, speed);
     this.drawFires();
     this.drawNight(dt, speed);
+    this.drawGlow();
     this.drawBrush();
   }
 
@@ -113,7 +128,7 @@ export class Renderer {
       if (walking && Math.abs(c.hx) > 0.15) p.face += (Math.sign(c.hx) - p.face) * turn;
       const sx = camera.toScreenX(p.x);
       const sy = camera.toScreenY(p.y);
-      if (sx > -margin && sy > -margin && sx < camera.width + margin && sy < camera.height + margin) visible.push({ c, pose: p });
+      if (this.isSeen(c) && sx > -margin && sy > -margin && sx < camera.width + margin && sy < camera.height + margin) visible.push({ c, pose: p });
     }
     if (this.frame % 120 === 0) {
       for (const [id, p] of this.poses) if (p.seen !== this.frame) this.poses.delete(id);
@@ -128,11 +143,12 @@ export class Renderer {
       const length = bodyLength(c, camera.scale);
       if (c.id === this.selectedId) this.drawRing(x, y, length);
       if (length >= SKETCH_FROM) {
-        drawSketch(ctx, c, pose, x, y, length);
+        (c.tribe ? drawPersonSketch : drawSketch)(ctx, c, pose, x, y, length);
       } else {
         ctx.strokeStyle = INK;
         ctx.lineWidth = length < 4 ? 0.5 : length < 8 ? 0.8 : 1.1;
-        drawFigure(ctx, c, pose, x, y, length);
+        if (c.tribe) drawPersonFigure(ctx, c, x, y, length);
+        else drawFigure(ctx, c, pose, x, y, length);
       }
     }
   }
@@ -149,12 +165,63 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** Berries, mushrooms and stones lying about, once one looks closely enough. */
+  private drawFinds(): void {
+    const { ctx, camera } = this;
+    if (camera.scale < FINDS_FROM) return;
+    const { terrain, knowledge, finds, tick } = this.world;
+    const n = terrain.size;
+    const x1 = Math.min(n - 1, Math.floor(camera.toWorldX(camera.width)));
+    const y1 = Math.min(n - 1, Math.floor(camera.toWorldY(camera.height)));
+    const r = Math.min(11, camera.scale * 0.2);
+    for (let y = Math.max(0, Math.floor(camera.toWorldY(0))); y <= y1; y++) {
+      for (let x = Math.max(0, Math.floor(camera.toWorldX(0))); x <= x1; x++) {
+        const i = y * n + x;
+        if (!finds.kind[i] || !knowledge.known[i]) continue;
+        const m = finds.at(i, tick);
+        if (m >= 0) drawThing(ctx, thing(m), camera.toScreenX(x + 0.5), camera.toScreenY(y + 0.5), r);
+      }
+    }
+  }
+
+  private drawHearths(): void {
+    const { ctx, camera } = this;
+    const s = Math.max(5, camera.scale * 0.8);
+    for (const h of this.world.hearths) {
+      if (!this.isSeen(h)) continue;
+      const flicker = hash2(Math.floor(h.x * 8), Math.floor(h.y * 8), Math.floor(this.frame / 7));
+      drawHearth(ctx, camera.toScreenX(h.x), camera.toScreenY(h.y), s, flicker, h.hot > 0);
+    }
+  }
+
+  /** Fires shine through the night. */
+  private drawGlow(): void {
+    if (this.darkness < 0.05 || !this.world.hearths.length) return;
+    const { ctx, camera } = this;
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = this.darkness;
+    for (const h of this.world.hearths) {
+      if (!this.isSeen(h)) continue;
+      const x = camera.toScreenX(h.x);
+      const y = camera.toScreenY(h.y);
+      const r = CONFIG.people.hearthReach * camera.scale;
+      const light = ctx.createRadialGradient(x, y, 0, x, y, r);
+      light.addColorStop(0, '#ffd58a');
+      light.addColorStop(1, 'rgba(255,190,110,0)');
+      ctx.fillStyle = light;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    ctx.restore();
+  }
+
   /** Bones: two crossed strokes and a rib or two. */
   private drawCarcasses(): void {
     const { ctx, camera } = this;
     if (camera.scale < 9) return;
     ctx.beginPath();
     for (const k of this.world.carcasses) {
+      if (!this.isSeen(k)) continue;
       const x = camera.toScreenX(k.x);
       const y = camera.toScreenY(k.y);
       if (x < 0 || y < 0 || x > camera.width || y > camera.height) continue;

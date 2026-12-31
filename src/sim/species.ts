@@ -84,6 +84,7 @@ export class SpeciesBook {
   recentre(creatures: readonly Creature[]): void {
     const sums = new Map<number, number[]>();
     for (const c of creatures) {
+      if (!c.species) continue;
       let sum = sums.get(c.species);
       if (!sum) sums.set(c.species, (sum = new Array<number>(TRAIT_COUNT + 1).fill(0)));
       const centre = this.get(c.species).centre;

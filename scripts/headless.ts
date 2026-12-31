@@ -1,11 +1,13 @@
 /**
- * Runs worlds without graphics and checks the stage 1 acceptance criteria.
+ * Runs worlds without graphics, checks the acceptance criteria and reports what people discovered.
  * Usage: npm run headless -- [--years 200] [--seeds 10] [--from 1] [--trace]
  */
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { CONFIG } from '../src/config.ts';
 import type { Sample } from '../src/sim/history.ts';
+import { Act, Form, Mat, Result, formOf, materialOf, trialOf } from '../src/sim/things.ts';
+import type { Entry } from '../src/sim/mind.ts';
 import { World, type DeathCause } from '../src/sim/world.ts';
 
 // Fixed before the first run. Do not tune these to make a run pass.
@@ -28,19 +30,69 @@ interface Report {
   births: number;
   generation: number;
   known: number;
+  /** Living and founding tribes. */
+  tribes: [number, number];
+  /** Step of development -> year in which the first tribe reached it. */
+  steps: Record<string, number>;
+  /** How often tribes discovered, adopted and lost a piece of knowledge. */
+  lore: Record<Entry['kind'], number>;
+  /** What the average living person knows. */
+  facts: number;
+  /** Step of development -> how many of the living know it at the end. */
+  keepers: Record<string, number>;
+  /** People with a spear and with something of iron, burning hearths at the end. */
+  inUse: { spears: number; iron: number; hearths: number };
   seconds: number;
+}
+
+const STEPS = ['fire', 'spear', 'cooking', 'coal fire', 'IRON', 'iron knife', 'iron spear'];
+
+/** Step of development a piece of knowledge belongs to. */
+function stepOf(world: World, key: number): string | null {
+  const trial = trialOf(key);
+  const result = world.things.result(trial);
+  if (result === Result.Fire) return 'fire';
+  if (result === Result.Poison) return 'poison';
+  if (result === Result.Fuel) return materialOf(trial.a) === Mat.Coal ? 'coal fire' : null;
+  if (result < 0) return trial.act === Act.Eat && result === Result.Food ? 'food' : null;
+  const iron = materialOf(result) === Mat.Iron;
+  if (formOf(result) === Form.Raw) return 'IRON';
+  if (formOf(result) === Form.Cooked) return 'cooking';
+  return (iron ? 'iron ' : '') + (formOf(result) === Form.Edge ? 'knife' : 'spear');
 }
 
 function run(seed: number, years: number): Report {
   const started = performance.now();
   const world = new World(seed);
   const end = years * CONFIG.time.ticksPerYear;
-  while (world.tick < end && world.creatures.length > 0) world.step();
+  const steps: Record<string, number> = {};
+  const lore = { found: 0, heard: 0, lost: 0 };
+  while (world.tick < end && world.creatures.length > 0) {
+    world.step();
+    // Entries are made during the step that has just ended or right after its tick was counted.
+    for (let i = world.chronicle.length - 1; i >= 0 && world.chronicle[i]!.tick >= world.tick - 1; i--) {
+      const e = world.chronicle[i]!;
+      if (e.tick === world.tick - 1 && e.kind === 'lost') continue;
+      lore[e.kind]++;
+      const step = stepOf(world, e.trial);
+      if (step && e.kind !== 'lost') steps[step] ??= Math.floor(world.year);
+    }
+  }
+  const minds = world.creatures.flatMap((c) => (c.mind ? [c.mind] : []));
+  const keepers: Record<string, number> = {};
+  for (const m of minds) {
+    const known = Object.keys(m.lore).map(Number).filter((k) => m.lore[k]! > 0);
+    for (const step of new Set(known.map((k) => stepOf(world, k)))) if (step) keepers[step] = (keepers[step] ?? 0) + 1;
+  }
+  const having = (test: (t: number) => boolean) => minds.filter((m) => m.bag.some(test)).length;
   let generation = 0;
-  for (const c of world.creatures) generation = Math.max(generation, c.generation);
+  for (const c of world.creatures) if (!c.tribe) generation = Math.max(generation, c.generation);
   return {
     seed, years: world.year, history: world.history, deaths: world.deaths, births: world.births, generation,
     known: world.knowledge.count / world.terrain.size ** 2, seconds: (performance.now() - started) / 1000,
+    steps, lore, facts: minds.reduce((sum, m) => sum + Object.values(m.lore).filter((v) => v > 0).length, 0) / Math.max(1, minds.length),
+    tribes: [[...world.tribes.values()].filter((t) => t.count > 0).length, world.tribes.size],
+    keepers, inUse: { spears: having((t) => formOf(t) === Form.Hafted), iron: having((t) => materialOf(t) === Mat.Iron), hearths: world.hearths.length },
   };
 }
 
@@ -52,7 +104,8 @@ function judge(r: Report, years: number) {
   // Hue is a circle, so the shift of its plain mean is meaningless and is left out.
   const shifts = TRAITS.map((name, i) => ({ name, sd: (last.means[i]! - first.means[i]!) / first.spreads[i]! })).filter((s) => s.name !== 'hue');
   const changed = shifts.filter((s) => Math.abs(s.sd) >= CRITERIA.minShift);
-  const alive = r.years >= years && last.count > 0;
+  // People are not what is judged here: the animal world has to hold on its own.
+  const alive = r.years >= years && last.count > (last.people ?? 0);
   return {
     alive, atCap, shifts, changed, last, min: Math.min(...counts), max: Math.max(...counts),
     mean: counts.reduce((a, b) => a + b, 0) / counts.length,
@@ -98,12 +151,22 @@ if (!isMainThread) {
       `seed ${r.seed}: ${j.pass ? 'PASS' : 'FAIL'} | years ${r.years.toFixed(0)} | pop end ${l.count}, min ${j.min}, mean ${j.mean.toFixed(0)}, max ${j.max} | at cap ${(j.atCap * 100).toFixed(1)}%` +
         ` | graze/omni/hunt ${l.grazers}/${l.omnivores}/${l.hunters} | species ${l.species} | gen ${r.generation} | known ${(r.known * 100).toFixed(0)}% | ${r.seconds.toFixed(0)}s`,
     );
+    const people = r.history.map((s) => s.people ?? 0);
+    console.log(`   people end ${people.at(-1)}, min ${Math.min(...people)}, max ${Math.max(...people)} | tribes ${r.tribes[0]} of ${r.tribes[1]}`);
+    console.log(`   first years: ${Object.entries(r.steps).map(([k, v]) => `${k} ${v}`).join(', ')} | found ${r.lore.found}, heard ${r.lore.heard}, lost ${r.lore.lost} | ${r.facts.toFixed(1)} facts per person`);
+    const { spears, iron, hearths } = r.inUse;
+    console.log(`   at the end: known to ${STEPS.map((k) => `${k} ${r.keepers[k] ?? 0}`).join(', ')} | people with a spear ${spears}, with iron ${iron}, hearths ${hearths}`);
     console.log(`   shift in initial sd: ${j.shifts.map((s) => `${s.name} ${s.sd >= 0 ? '+' : ''}${s.sd.toFixed(1)}`).join(', ')}`);
     console.log(`   births ${r.births}, deaths ${Object.entries(r.deaths).map(([k, v]) => `${k} ${v}`).join(', ')}`);
     if (process.argv.includes('--trace')) {
       const step = Math.max(1, Math.floor(r.history.length / 25));
-      console.log(`   pop: ${r.history.filter((_, i) => i % step === 0).map((s) => `${s.count}(${s.hunters})`).join(' ')}`);
+      console.log(`   pop: ${r.history.filter((_, i) => i % step === 0).map((s) => `${s.count}(${s.hunters}h ${s.people ?? 0}p)`).join(' ')}`);
     }
+  }
+  console.log(`\nPeople alive in ${reports.filter((r) => (r.history.at(-1)!.people ?? 0) > 0).length}, hunters in ${reports.filter((r) => r.history.at(-1)!.hunters > 0).length} of ${total} worlds`);
+  for (const step of STEPS) {
+    const when = reports.flatMap((r) => r.steps[step] ?? []).sort((a, b) => a - b);
+    console.log(`${step}: in ${when.length} of ${total} worlds${when.length ? `, years ${when.join(', ')}` : ''}`);
   }
   const ok = passed >= Math.ceil(total * CRITERIA.worldsNeeded);
   console.log(`\n${passed} of ${total} worlds pass, cap ${CONFIG.creatures.maxCount}: ${ok ? 'ACCEPTED' : 'NOT ACCEPTED'}`);

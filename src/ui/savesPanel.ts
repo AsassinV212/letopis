@@ -1,4 +1,6 @@
+import type { Settlers } from '../sim/tribes.ts';
 import { button, el } from './dom.ts';
+import { SettlersForm } from './settlersForm.ts';
 
 export interface SlotInfo {
   key: string;
@@ -12,7 +14,7 @@ export interface SaveActions {
   save(): Promise<void>;
   load(key: string): Promise<void>;
   remove(key: string): Promise<void>;
-  create(seed: string): void;
+  create(seed: string, settlers: Settlers): void;
   list(): Promise<SlotInfo[]>;
 }
 
@@ -22,6 +24,7 @@ export class SavesPanel {
   private readonly actions: SaveActions;
   private readonly slots = el('ul', { className: 'list' });
   private readonly seed = el('input', { type: 'text', placeholder: 'случайный', 'aria-label': 'Seed нового мира', maxLength: 40, autocomplete: 'off' });
+  private readonly settlers = new SettlersForm();
   private readonly current = el('p', { className: 'muted' });
 
   constructor(actions: SaveActions) {
@@ -38,13 +41,16 @@ export class SavesPanel {
       this.slots,
       el('h3', {}, 'Новый мир'),
       el('form', {
-        className: 'row',
         onsubmit: (e: Event) => {
           e.preventDefault();
-          actions.create(this.seed.value.trim());
+          actions.create(this.seed.value.trim(), this.settlers.value);
         },
-      }, this.seed, el('button', { type: 'submit' }, 'Создать')),
-      el('p', { className: 'muted' }, 'Один и тот же seed всегда даёт один и тот же остров.'),
+      },
+        el('label', { className: 'field' }, el('span', {}, 'Seed острова'), this.seed),
+        el('p', { className: 'muted' }, 'Один и тот же seed всегда даёт один и тот же остров.'),
+        this.settlers.root,
+        el('button', { type: 'submit' }, 'Создать мир'),
+      ),
     );
   }
 
@@ -62,7 +68,7 @@ export class SavesPanel {
       ...slots.map((s) => {
         const when = new Date(s.savedAt).toLocaleString('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
         const auto = s.key === 'auto';
-        const row = el('li', {}, el('p', {}, `${auto ? 'Автосохранение' : `Мир ${s.seed}`}: год ${s.year}, существ ${s.count}`), el('p', { className: 'muted' }, when));
+        const row = el('li', {}, el('p', {}, `${auto ? 'Автосохранение' : `Мир ${s.seed}`}: год ${s.year}, живых ${s.count}`), el('p', { className: 'muted' }, when));
         const buttons = el('div', { className: 'row' }, button('Загрузить', () => void this.actions.load(s.key)));
         if (!auto) {
           let armed = false;

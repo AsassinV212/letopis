@@ -9,9 +9,10 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - Behaviour emerges from genes, memory and world rules. Never script outcomes ("in year 300 discover iron").
 - The player observes but can intervene at any moment.
 - The map shows only what creatures have learned. The unexplored stays blank parchment.
-- People (from stage 2) are a separate kind, never evolved from animals. Once they exist, only people lift the fog.
-  In stage 1 there are no people yet, so animals lift it for now.
+- People are a separate kind, never evolved from animals. Only people lift the fog, and animals are drawn
+  only on charted land.
 - One island shared by everyone. Tribes (stage 3) differ in *knowledge* of it, not in worlds.
+- Tribes live in peace for now. Enmity and wars come last, after all of the development works (user's decision).
 - Do not write code for later stages ahead of time.
 
 ## Tech rules
@@ -32,11 +33,23 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - `src/sim`: simulation, runs without a browser
   - `world.ts` owns the state and the step order; `behaviour.ts` is senses -> brain -> action
   - `brain.ts` + `genome.ts`: a genome is 8 visible traits followed by brain weights
+  - People are `Creature`s with `tribe > 0` and `species === 0`; `tribes.ts` has tribe sizes and names.
+    Statistics of genes and the acceptance criteria cover animals only
+  - `things.ts`: a thing is one number, material and form. What comes of a trial follows from the properties
+    in `CONFIG.materials`; there is no list of recipes and none may be added. Which plants are poisonous
+    depends on the seed
+  - `finds.ts`: things lying on tiles, derived from the seed; only picked plants are state
+  - `mind.ts`: bag, memory and job of a person, teaching, the chronicle. What is known lasts for life and is lost
+    to the tribe when its last keeper dies; only doubts ("nothing comes of it") fade
+  - `work.ts`: how people use what they know (food, fire, weapons) and what they try out of curiosity.
+    Plans may use nothing but the person's own `lore`. They come from need and curiosity, not from the brain's
+    wish to explore, and fill the spare time (rest, herd). Tied to one brain output, a craft dies out within
+    a hundred years although everybody remembers it: brains drift
   - `knowledge.ts`: who knows which tiles. One common knower now, one per tribe in stage 3
   - `serialize.ts`: full state; a loaded world must continue identically (tested).
     A new field in `CreatureState` is saved automatically, new world state must be added by hand
 - `src/render`: map layers, creatures, camera. `mapLayer.ts` caches chunks and repaints only changed ones
-- `src/ui`: panels, charts, god mode
+- `src/ui`: panels, charts, god mode. `words.ts` puts things, facts and jobs into Russian
 - `src/app`: game loop, input, storage
 - `scripts/headless.ts`: ten-seed acceptance run
 - `tests`: Vitest

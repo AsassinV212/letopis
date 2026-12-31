@@ -48,6 +48,22 @@ test('saves from before a field was added still load', () => {
   for (const c of loadWorld(save).creatures) expect(c.rivals).toBe(0);
 });
 
+test('people from saves made before things existed start with empty hands and go on living', () => {
+  const save = JSON.parse(print(advance(new World(3), 60))) as Save;
+  delete save.chronicle;
+  delete save.hearths;
+  delete save.picked;
+  for (const t of save.tribes!) {
+    delete (t as Partial<typeof t>).lore;
+  }
+  for (const c of save.creatures) delete (c as Partial<typeof c>).mind;
+  const w = loadWorld(save);
+  expect(w.creatures.some((c) => c.mind)).toBe(true);
+  for (const c of w.creatures) expect(c.mind?.bag ?? []).toEqual([]);
+  advance(w, CONFIG.time.ticksPerYear * 3);
+  expect(w.chronicle.length).toBeGreaterThan(0);
+});
+
 test('meat eaters do not breed in a crowd, plant eaters do', () => {
   const ready = (kind: 'hunter' | 'grazer', count: number) => {
     const w = new World(6);
@@ -83,17 +99,54 @@ test('creatures stay on land and within energy bounds', () => {
 test('the species book agrees with the living', () => {
   const w = advance(new World(3), YEAR * 3);
   const counts = new Map<number, number>();
-  for (const c of w.creatures) counts.set(c.species, (counts.get(c.species) ?? 0) + 1);
+  for (const c of w.creatures) if (c.species) counts.set(c.species, (counts.get(c.species) ?? 0) + 1);
   for (const s of w.species.all.values()) expect(s.count).toBe(counts.get(s.id) ?? 0);
 });
 
-test('the map opens only where creatures have been', () => {
+test('only people open the map', () => {
+  const wild = new World(4, []);
+  advance(wild, YEAR);
+  expect(wild.creatures.length).toBeGreaterThan(0);
+  expect(wild.knowledge.count).toBe(0);
   const w = new World(4);
-  expect(w.knowledge.count).toBe(0);
+  const first = w.knowledge.count;
+  expect(first).toBeGreaterThan(0);
   advance(w, YEAR);
-  const share = w.knowledge.count / w.terrain.size ** 2;
-  expect(share).toBeGreaterThan(0.01);
-  expect(share).toBeLessThan(0.8);
+  expect(w.knowledge.count).toBeGreaterThan(first);
+  expect(w.knowledge.count / w.terrain.size ** 2).toBeLessThan(0.8);
+});
+
+test('people come in the tribes the player asked for', () => {
+  const sizes = (settlers: number[] | number) => {
+    const w = new World(7, settlers);
+    const living = new Map<number, number>();
+    for (const c of w.creatures) if (c.tribe) living.set(c.tribe, (living.get(c.tribe) ?? 0) + 1);
+    const counts = [...w.tribes.values()].map((t) => t.count);
+    expect([...living.values()]).toEqual(counts);
+    return counts;
+  };
+  const { minTribe, maxTribes, maxFounders } = CONFIG.people;
+  expect(sizes([5, 9, 3])).toEqual([5, 9, 3]);
+  expect(sizes([1])).toEqual([minTribe]);
+  expect(sizes([500, 5])).toEqual([maxFounders]);
+  for (const wish of [1, 10, 24, 500]) {
+    const split = sizes(wish);
+    expect(split.reduce((a, b) => a + b)).toBe(Math.min(maxFounders, Math.max(minTribe, wish)));
+    expect(Math.min(...split)).toBeGreaterThanOrEqual(minTribe);
+    expect(split.length).toBeLessThanOrEqual(maxTribes);
+  }
+});
+
+test('people never mix with animals and children stay in the tribe', () => {
+  const w = advance(new World(4), YEAR * 4);
+  const born = w.creatures.filter((c) => c.tribe && c.parents);
+  expect(born.length).toBeGreaterThan(0);
+  for (const c of w.creatures) expect(c.tribe > 0).toBe(c.species === 0);
+  for (const c of born) {
+    const mother = w.byId.get(c.parents![0]);
+    if (mother) expect(mother.tribe).toBe(c.tribe);
+  }
+  for (const t of w.tribes.values()) expect(t.count).toBe(w.creatures.filter((c) => c.tribe === t.id).length);
 });
 
 test('player commands change the world', () => {

@@ -1,11 +1,14 @@
 import { CONFIG } from '../config.ts';
 import { Renderer } from '../render/renderer.ts';
+import type { Creature } from '../sim/creature.ts';
 import { seedFromText } from '../sim/rng.ts';
 import { loadWorld, saveWorld } from '../sim/serialize.ts';
 import { World } from '../sim/world.ts';
 import { CreaturePanel } from '../ui/creaturePanel.ts';
 import { button, plural, setText } from '../ui/dom.ts';
 import { GodPanel } from '../ui/godPanel.ts';
+import type { Settlers } from '../sim/tribes.ts';
+import { LorePanel } from '../ui/lorePanel.ts';
 import { SavesPanel } from '../ui/savesPanel.ts';
 import { WorldPanel } from '../ui/worldPanel.ts';
 import { attachInput } from './input.ts';
@@ -16,7 +19,7 @@ const SEASONS = ['весна', 'лето', 'осень', 'зима'];
 const STEP_BUDGET_MS = 12;
 const AUTOSAVE_MS = 60_000;
 
-type Tab = 'world' | 'creature' | 'god' | 'saves';
+type Tab = 'world' | 'creature' | 'lore' | 'god' | 'saves';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -35,8 +38,9 @@ export class Game {
   private readonly side = $('side');
   private readonly tabs = new Map<Tab, { button: HTMLButtonElement; root: HTMLElement }>();
   private readonly speedButtons = new Map<number, HTMLButtonElement>();
-  private readonly worldPanel = new WorldPanel((id) => this.showSpecies(id));
+  private readonly worldPanel = new WorldPanel((id) => this.showOne((c) => c.species === id), (id) => this.showOne((c) => c.tribe === id));
   private readonly creaturePanel = new CreaturePanel((id) => this.select(id, true), () => this.setFollowing(!this.following));
+  private readonly lore = new LorePanel((id) => this.select(id, true));
   private readonly god: GodPanel;
   private readonly saves: SavesPanel;
 
@@ -57,7 +61,7 @@ export class Game {
       save: () => this.store(`world-${Date.now()}`, true),
       load: (key) => this.load(key),
       remove: removeWorld,
-      create: (text) => this.replace(new World(text ? seedFromText(text) : randomSeed()), 'Новый мир создан'),
+      create: (text: string, settlers: Settlers) => this.replace(new World(text ? seedFromText(text) : randomSeed(), settlers), 'Новый мир создан'),
       list: listWorlds,
     });
     this.buildTabs();
@@ -98,8 +102,11 @@ export class Game {
 
     if (this.following) {
       const c = this.world.byId.get(this.renderer.selectedId);
-      if (c) this.renderer.camera.flyTo(c.x, c.y);
-      else this.setFollowing(false);
+      if (c && this.renderer.isSeen(c)) this.renderer.camera.flyTo(c.x, c.y);
+      else {
+        this.setFollowing(false);
+        if (c) this.notify('Животное ушло туда, где люди ещё не были');
+      }
     }
     this.renderer.draw(dt, this.speed);
     if (now - this.lastPanel > (this.tab === 'creature' ? 100 : 500)) {
@@ -116,11 +123,14 @@ export class Game {
   private updatePanels(): void {
     const w = this.world;
     const season = SEASONS[Math.floor((w.year % 1) * 4)];
-    const n = w.creatures.length;
-    setText($('date'), `Год ${Math.floor(w.year)}, ${season}. ${n} ${plural(n, 'существо', 'существа', 'существ')}${this.lagging ? '. Компьютер не успевает за этой скоростью' : ''}`);
+    let people = 0;
+    for (const c of w.creatures) if (c.tribe) people++;
+    const animals = w.creatures.length - people;
+    setText($('date'), `Год ${Math.floor(w.year)}, ${season}. ${people} ${plural(people, 'человек', 'человека', 'человек')}, ${animals} ${plural(animals, 'животное', 'животных', 'животных')}${this.lagging ? '. Компьютер не успевает за этой скоростью' : ''}`);
     if (this.side.classList.contains('closed')) return;
     if (this.tab === 'world') this.worldPanel.update(w);
     if (this.tab === 'creature') this.creaturePanel.update(w);
+    if (this.tab === 'lore') this.lore.update(w);
     if (this.tab === 'god') this.god.update(w);
   }
 
@@ -128,6 +138,7 @@ export class Game {
     const items: [Tab, string, HTMLElement][] = [
       ['world', 'Мир', this.worldPanel.root],
       ['creature', 'Существо', this.creaturePanel.root],
+      ['lore', 'Открытия', this.lore.root],
       ['god', 'Бог', this.god.root],
       ['saves', 'Миры', this.saves.root],
     ];
@@ -146,6 +157,7 @@ export class Game {
   private openTab(tab: Tab, byHand: boolean): void {
     const phone = matchMedia('(max-width: 760px)').matches;
     if (byHand) this.side.classList.toggle('closed', phone && tab === this.tab && !this.side.classList.contains('closed'));
+    if (tab !== this.tab) $('panel').scrollTop = 0;
     this.tab = tab;
     const open = !this.side.classList.contains('closed');
     for (const [key, t] of this.tabs) {
@@ -188,6 +200,7 @@ export class Game {
       const wx = camera.toWorldX(x);
       const wy = camera.toWorldY(y);
       if (!this.world.terrain.isLand(wx, wy) && this.god.tool !== 'remove' && this.god.tool !== 'food') this.notify('Здесь вода, выберите место на суше');
+      else if (['grazer', 'hunter', 'random'].includes(this.god.tool) && !this.renderer.isSeen({ x: wx, y: wy })) this.notify('Животные поселены, но люди здесь ещё не были и не видят их');
       this.god.useAt(wx, wy);
       this.moveBrush(x, y);
       return;
@@ -212,9 +225,10 @@ export class Game {
     this.openTab('creature', false);
   }
 
-  private showSpecies(id: number): void {
-    const c = this.world.creatures.find((o) => o.species === id);
+  private showOne(wanted: (c: Creature) => boolean): void {
+    const c = this.world.creatures.find((o) => wanted(o) && this.renderer.isSeen(o));
     if (c) this.select(c.id, true);
+    else this.notify('На разведанной земле никого из них нет');
   }
 
   private setFollowing(on: boolean): void {

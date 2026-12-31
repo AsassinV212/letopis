@@ -1,4 +1,22 @@
 /** Every balance parameter of the simulation lives in this file. */
+/** Hidden properties of a material. Poison is not here: it differs from island to island. */
+export interface Material {
+  /** 0 is a berry, 1 is iron. */
+  hardness: number;
+  /** A blow splits an edge off it. */
+  flakes?: boolean;
+  /** Throws sparks when something hard strikes it. */
+  sparks?: boolean;
+  /** Long and straight enough for a handle. */
+  shaft?: boolean;
+  /** Nutrition. */
+  food?: number;
+  /** Heat of the fire it feeds. */
+  burn?: number;
+  /** Heat at which metal runs out of it. */
+  melt?: number;
+}
+
 export const CONFIG = {
   time: {
     ticksPerSecond: 30,
@@ -130,6 +148,114 @@ export const CONFIG = {
     birthPauseYears: 0.45,
   },
 
+  /** People are a kind of their own. What is not listed here works as in animals. */
+  people: {
+    founders: 24,
+    maxFounders: 60,
+    minTribe: 3,
+    maxTribes: 6,
+    /** Trait ranges of the first people: size, speed, vision, diet, curiosity, social, hue, tone. */
+    traits: [[0.4, 0.6], [0.4, 0.6], [0.5, 0.7], [0.45, 0.55], [0.6, 0.85], [0.6, 0.85], [0, 1], [0.2, 0.8]] as [number, number][],
+    size: [1, 1.5],
+    speed: [0.035, 0.065],
+    vision: [6, 12],
+    maturityYears: [3, 4],
+    lifespanYears: [24, 36],
+    /** They eat everything, but neither as well as a specialist. */
+    herbSkill: 0.65,
+    meatSkill: 0.65,
+    /** They pick berries and roots instead of mowing the grass: this share of the plants for the same energy. */
+    picking: 0.4,
+    birthPauseYears: 1.1,
+    /** People do not have children while more than `crowd` others live within `territory` tiles. */
+    territory: 26,
+    crowd: 14,
+    /** Every tribesman in sight reduces the damage taken. */
+    defence: 0.4,
+    /** Hunters rather pick a loner: each tribesman makes the target look this much further away. */
+    deterrence: 0.8,
+    /** Things a person can carry. */
+    bag: 4,
+    /** Energy of a thing whose nutrition is 1. */
+    foodEnergy: 220,
+    /** Hungrier than this share a person looks for known food; hungrier than `desperate` tries the unknown. */
+    peckish: 0.75,
+    desperate: 0.3,
+    /** Health lost to a thing whose poison is 1. */
+    poisonHarm: 0.55,
+    /** Ticks a trial or a piece of handiwork takes, and the rest after a trial in years. */
+    workTicks: 50,
+    /** Ticks it takes to eat something out of the hand. */
+    eatTicks: 15,
+    trialPauseYears: 0.5,
+    /** How often, in ticks, people think over what they need and what they could try, whatever they are doing. */
+    planTicks: 60,
+    /** Hurt worse than this, people rest instead of getting on with their plans. */
+    fitForWork: 0.6,
+    /** Chance to make fire by rubbing wood in ordinary weather. */
+    rubChance: 0.12,
+    /** Weapons: a power of 1 adds this share to a blow and to the defence. */
+    weaponBlow: 1.5,
+    weaponGuard: 1,
+    /** Chance that the weapon breaks with a kill; harder ones last longer. */
+    weaponBreak: 0.25,
+    /** A lit hearth keeps the cold and the hunters away this far, in tiles. */
+    hearthReach: 4.5,
+    /** How much further away someone at a hearth looks to a hunter. */
+    fireFear: 3,
+    /** Burning time in ticks: of a new hearth, of one more piece of wood, and the most it can hold. */
+    hearthTicks: 400,
+    fuelTicks: 500,
+    hearthMax: 1500,
+    /** Meat a person cuts off a carcass for later. */
+    meatPiece: 60,
+    /** Share of a doubt kept per quarter of a year, and the strength below which it is gone: about five years. */
+    doubtMemory: 0.9,
+    forgotten: 0.12,
+    /** Chance per look around to teach someone within `talkRange` tiles; strangers are told less. */
+    teachChance: 0.03,
+    strangerTalk: 0.25,
+    talkRange: 3,
+    /** Share of the sight range that ends up on the map. */
+    mapping: 0.4,
+  },
+
+  /**
+   * What things are made of. People do not see these numbers, they find out by trying.
+   * What is not listed is absent: such a thing cannot be eaten, does not burn and so on.
+   */
+  materials: {
+    stone: { hardness: 0.5, flakes: true },
+    flint: { hardness: 0.65, flakes: true },
+    wood: { hardness: 0.2, shaft: true, burn: 6 },
+    bone: { hardness: 0.35, flakes: true },
+    coal: { hardness: 0.15, burn: 10 },
+    ore: { hardness: 0.45, sparks: true, melt: 9 },
+    iron: { hardness: 1, flakes: true },
+    meat: { hardness: 0, food: 0.8 },
+    redBerry: { hardness: 0, food: 0.45 },
+    blueBerry: { hardness: 0, food: 0.45 },
+    whiteBerry: { hardness: 0, food: 0.5 },
+    brownMushroom: { hardness: 0, food: 0.55 },
+    redMushroom: { hardness: 0, food: 0.55 },
+    root: { hardness: 0.05, food: 0.6 },
+  } satisfies Record<string, Material>,
+
+  finds: {
+    /** Tiles come in patches of this side; a patch holds one kind of thing. */
+    patch: 7,
+    /** Share of patches that hold anything, and of their tiles that do. Biomes: water, beach, meadow, forest, mountain. */
+    patches: [0, 0.35, 0.45, 0.55, 0.75],
+    density: [0, 0.08, 0.1, 0.1, 0.14],
+    /** How many of the berries and mushrooms are poisonous; which ones differs from world to world. */
+    poisonous: 2,
+    /** Cooking multiplies nutrition and poison by this. */
+    cookedFood: 1.6,
+    cookedPoison: 0.2,
+    /** Years until a picked plant bears again. */
+    regrowYears: 0.8,
+  },
+
   genetics: {
     traitMutationChance: 0.35,
     traitMutationSize: 0.035,
@@ -148,5 +274,7 @@ export const CONFIG = {
   history: {
     samplesPerYear: 4,
     maxSamples: 2400,
+    /** Lines kept in the chronicle. */
+    maxEntries: 600,
   },
 };

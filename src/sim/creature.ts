@@ -1,11 +1,15 @@
 import { CONFIG } from '../config.ts';
 import { Action, type ActionId } from './brain.ts';
 import { Trait, type Genome } from './genome.ts';
+import type { Mind } from './mind.ts';
 
 /** State that is saved with the world. */
 export interface CreatureState {
   id: number;
+  /** 0 for people: they are no part of the family tree of animals. */
   species: number;
+  /** 0 for animals. */
+  tribe: number;
   parents: [number, number] | null;
   generation: number;
   children: number;
@@ -38,6 +42,8 @@ export interface CreatureState {
   kin: number;
   /** Other meat eaters living around, counted by meat eaters that are ready to breed. */
   rivals: number;
+  /** Bag, memory and work of a person; null in animals. */
+  mind: Mind | null;
 }
 
 export interface Creature extends CreatureState {
@@ -60,7 +66,9 @@ function lerp(range: readonly number[], t: number): number {
 
 export function embody(state: CreatureState, genome: Genome): Creature {
   const c = CONFIG.creatures;
-  const size = lerp(c.size, genome[Trait.Size]!);
+  const human = state.tribe > 0;
+  const build = human ? CONFIG.people : c;
+  const size = lerp(build.size, genome[Trait.Size]!);
   const mass = size * size;
   const diet = genome[Trait.Diet]!;
   return {
@@ -68,12 +76,12 @@ export function embody(state: CreatureState, genome: Genome): Creature {
     genome,
     size,
     mass,
-    speed: lerp(c.speed, genome[Trait.Speed]!) / (0.8 + 0.2 * size),
-    vision: lerp(c.vision, genome[Trait.Vision]!),
-    maturity: lerp(c.maturityYears, genome[Trait.Size]!) * CONFIG.time.ticksPerYear,
+    speed: lerp(build.speed, genome[Trait.Speed]!) / (0.8 + 0.2 * size),
+    vision: lerp(build.vision, genome[Trait.Vision]!),
+    maturity: lerp(build.maturityYears, genome[Trait.Size]!) * CONFIG.time.ticksPerYear,
     // Every step towards meat is paid for with plants, and the other way round.
-    herbSkill: 1 - diet,
-    meatSkill: diet,
+    herbSkill: human ? CONFIG.people.herbSkill : 1 - diet,
+    meatSkill: human ? CONFIG.people.meatSkill : diet,
     // Metabolism grows as mass^0.75.
     basal: c.basalCost * Math.sqrt(mass) * Math.sqrt(Math.sqrt(mass)) *
       (1 + c.visionCost * genome[Trait.Vision]! + c.speedCost * genome[Trait.Speed]!),
@@ -81,17 +89,17 @@ export function embody(state: CreatureState, genome: Genome): Creature {
   };
 }
 
-export function lifespanFor(genome: Genome, roll: number): number {
+export function lifespanFor(genome: Genome, roll: number, human: boolean): number {
   const c = CONFIG.creatures;
-  return lerp(c.lifespanYears, genome[Trait.Size]!) * (1 + c.lifespanSpread * (roll * 2 - 1)) * CONFIG.time.ticksPerYear;
+  return lerp(human ? CONFIG.people.lifespanYears : c.lifespanYears, genome[Trait.Size]!) * (1 + c.lifespanSpread * (roll * 2 - 1)) * CONFIG.time.ticksPerYear;
 }
 
 export function newState(id: number, x: number, y: number): CreatureState {
   return {
-    id, species: 0, parents: null, generation: 0, children: 0, kills: 0,
+    id, species: 0, tribe: 0, parents: null, generation: 0, children: 0, kills: 0,
     x, y, hx: 1, hy: 0, energy: 0, health: 1, age: 0, lifespan: 0, pause: 0,
     action: Action.Explore, tx: 0, ty: 0, hasTarget: false, targetId: 0,
-    memX: 0, memY: 0, memValue: 0, kin: 0, rivals: 0,
+    memX: 0, memY: 0, memValue: 0, kin: 0, rivals: 0, mind: null,
   };
 }
 
