@@ -3,8 +3,9 @@ import { Biome, type Terrain } from '../sim/terrain.ts';
 import type { Camera } from './camera.ts';
 import { buildCoast, type Coast, type Segments } from './contours.ts';
 import {
-  BEACH_RGB, FOREST_RGB, INK, MEADOW_RGB, MOUNTAIN_RGB, SEA_RGB, ink,
+  BEACH_RGB, EARTH_RGB, FOREST_RGB, INK, MEADOW_RGB, MOUNTAIN_RGB, SEA_RGB, ink,
 } from './palette.ts';
+import { RoadLines, roadLevel } from './roads.ts';
 
 const CHUNK = 16;
 /** Tiles drawn beyond a chunk so that features crossing its edge join up. */
@@ -23,6 +24,9 @@ export interface MapSource {
   trees: Float32Array;
   /** Grass and berries 0..1. */
   herbs: Float32Array;
+  /** How worn the ground is, and where stones lie. */
+  wear: Float32Array;
+  stones: Uint8Array;
 }
 
 interface Chunk {
@@ -36,7 +40,7 @@ interface Chunk {
 }
 
 /**
- * The static drawing: coast, hills, woods. Kept as cached chunks; a chunk is redrawn
+ * The static drawing: coast, hills, woods, roads. Kept as cached chunks; a chunk is redrawn
  * only when the tiles it shows have visibly changed.
  */
 export class MapLayer {
@@ -44,6 +48,7 @@ export class MapLayer {
   private readonly perSide: number;
   /** Follows from the terrain alone, so another map of the same island can use it. */
   readonly coast: Coast;
+  private readonly roads: RoadLines;
   private readonly chunks = new Map<number, Chunk>();
   private readonly looks: Uint32Array;
   private readonly blank: Uint8Array;
@@ -54,6 +59,7 @@ export class MapLayer {
     this.source = source;
     this.perSide = Math.ceil(source.terrain.size / CHUNK);
     this.coast = coast ?? buildCoast(source.terrain, CHUNK, this.perSide);
+    this.roads = new RoadLines(source.terrain.size, source.wear, source.stones);
     this.looks = new Uint32Array(this.perSide ** 2);
     this.blank = new Uint8Array(this.perSide ** 2);
     for (let i = 0; i < this.looks.length; i++) this.refreshLook(i);
@@ -127,7 +133,7 @@ export class MapLayer {
   }
 
   private refreshLook(index: number): void {
-    const { known, memory, trees, herbs, terrain } = this.source;
+    const { known, memory, trees, herbs, wear, stones, terrain } = this.source;
     const n = terrain.size;
     const cx = (index % this.perSide) * CHUNK;
     const cy = Math.floor(index / this.perSide) * CHUNK;
@@ -138,7 +144,7 @@ export class MapLayer {
         const i = y * n + x;
         const k = known[i]!;
         any |= k;
-        const v = k ? (treeLevel(trees[i]!) * 3 + herbLevel(herbs[i]!)) * 4 + freshness(k, memory) : 0;
+        const v = k ? (treeLevel(trees[i]!) * 3 + herbLevel(herbs[i]!)) * 4 + freshness(k, memory) + roadLevel(wear[i]!, stones[i]!) * 64 : 0;
         look = (Math.imul(look, 31) + v) >>> 0;
       }
     }
@@ -158,6 +164,7 @@ export class MapLayer {
     this.paintWash(ctx, cx, cy);
     this.paintSea(ctx, cx, cy, detail);
     this.paintLand(ctx, cx, cy, detail);
+    this.roads.paint(ctx, detail, (visit) => this.eachTile(cx, cy, visit));
 
     ctx.globalCompositeOperation = 'destination-in';
     this.paintKnownMask(ctx, cx, cy);
@@ -223,6 +230,12 @@ export class MapLayer {
         const wood = trees[i]!;
         rgb = wood > 0.35 ? FOREST_RGB : MEADOW_RGB;
         alpha = (wood > 0.35 ? 0.5 : 0.18 + 0.4 * herbs[i]!) * blot;
+      }
+      // Bare earth shows where many feet have been.
+      const bare = Math.min(3, this.roads.level(i)) * 0.24;
+      if (bare) {
+        rgb = rgb.map((c, k) => c + (EARTH_RGB[k]! - c) * bare);
+        alpha = Math.max(alpha, 0.3 + bare * 0.4);
       }
       out[0] = rgb[0]!;
       out[1] = rgb[1]!;
@@ -332,7 +345,8 @@ export class MapLayer {
         return;
       }
       const far = detail < 16;
-      const level = treeLevel(trees[i]!);
+      // A road through the woods is a clearing.
+      const level = this.roads.level(i) > 2 ? 0 : treeLevel(trees[i]!);
       // From afar one larger crown stands for the whole tile, otherwise woods turn into black blots.
       const count = far ? (level > 0 && hash2(x, y, seed + 31) < 0.25 + level * 0.18 ? 1 : 0) : level;
       for (let k = 0; k < count; k++) {

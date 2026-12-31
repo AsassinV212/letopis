@@ -48,7 +48,7 @@ export class WorldPanel {
   constructor(onSpecies: (id: number) => void) {
     this.onSpecies = onSpecies;
     const list = el('dl', { className: 'facts' });
-    for (const name of ['Людей', 'Племён', 'Домов', 'Договоров', 'Животных', 'Видов животных', 'Старшее поколение', 'Разведано суши', 'Родилось', 'Умерло']) {
+    for (const name of ['Людей', 'Племён', 'Домов', 'Поселений', 'Договоров', 'Обменов', 'Животных', 'Видов животных', 'Старшее поколение', 'Разведано суши', 'Родилось', 'Умерло']) {
       const dd = el('dd');
       this.facts.set(name, dd);
       list.append(el('dt', {}, name), dd);
@@ -96,6 +96,8 @@ export class WorldPanel {
     set('Людей', String(people));
     set('Племён', String([...world.tribes.values()].filter((t) => t.count > 0).length));
     set('Домов', String(world.houses.filter(isStanding).length));
+    set('Поселений', String(world.settlements.filter((s) => s.houses).length));
+    set('Обменов', String(world.swaps));
     set('Договоров', String([...world.relations.all.values()].filter((r) => isSigned(r.pact)).length));
     set('Животных', String(world.creatures.length - people));
     set('Видов животных', String(species.length));

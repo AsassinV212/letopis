@@ -5,6 +5,7 @@ import type { World } from '../sim/world.ts';
 import type { Camera } from './camera.ts';
 import { BRICK, INK, PAPER } from './palette.ts';
 import { cloak } from './people.ts';
+import type { Label } from './places.ts';
 
 /** Tiles between the nodes of the smoothed picture of a territory. */
 const STEP = 2;
@@ -118,15 +119,18 @@ export class Borders {
     ctx.restore();
   }
 
-  drawNames(ctx: CanvasRenderingContext2D, camera: Camera): void {
+  /** Returns where the names are, so that nothing is written over them. */
+  drawNames(ctx: CanvasRenderingContext2D, camera: Camera): Label[] {
+    const labels: Label[] = [];
     const alpha = Math.min(1, (NAMES_UNTIL - camera.scale) / 4);
-    if (alpha <= 0) return;
+    if (alpha <= 0) return labels;
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    ctx.font = `italic ${Math.round(Math.min(20, Math.max(13, camera.scale * 2)))}px Georgia, 'Times New Roman', serif`;
+    const size = Math.round(Math.min(20, Math.max(13, camera.scale * 2)));
+    ctx.font = `italic ${size}px Georgia, 'Times New Roman', serif`;
     for (const { tribe, x, y } of this.list) {
       const sx = camera.toScreenX(x);
       const sy = camera.toScreenY(y);
@@ -135,8 +139,11 @@ export class Borders {
       ctx.strokeText(tribe.name, sx, sy);
       ctx.fillStyle = INK;
       ctx.fillText(tribe.name, sx, sy);
+      const half = ctx.measureText(tribe.name).width / 2;
+      labels.push([sx - half, sy - size * 0.55, sx + half, sy + size * 0.55]);
     }
     ctx.restore();
+    return labels;
   }
 
   private visible(viewer: number): Tribe[] {

@@ -38,7 +38,9 @@ export class CreaturePanel {
   private readonly bag = el('ul', { className: 'bag' });
   private readonly lore = el('ul', { className: 'facts-known' });
   private readonly doubts = el('p', { className: 'muted' });
-  private readonly mind = el('section', { className: 'mind' }, el('h3', {}, 'Несёт с собой'), this.bag, el('h3', {}, 'Знает'), this.lore, this.doubts);
+  private readonly dealsTitle = el('h3', {}, 'Помнит, где меняются');
+  private readonly deals = el('ul', { className: 'facts-known' });
+  private readonly mind = el('section', { className: 'mind' }, el('h3', {}, 'Несёт с собой'), this.bag, this.dealsTitle, this.deals, el('h3', {}, 'Знает'), this.lore, this.doubts);
   private readonly parents = el('div', { className: 'row' });
   private readonly onSelect: (id: number) => void;
   private shown: Creature | null = null;
@@ -105,14 +107,16 @@ export class CreaturePanel {
   private showMind(world: World, c: Creature): void {
     this.mind.hidden = !c.mind;
     if (!c.mind) return;
-    const { bag, lore } = c.mind;
+    const { bag, lore, deals } = c.mind;
     const known = Object.keys(lore).map(Number).filter((k) => lore[k]! > 0);
-    const key = `${c.id}/${bag.join()}/${known.join()}`;
+    const key = `${c.id}/${bag.join()}/${known.join()}/${deals.map((d) => `${d.give}-${d.get}-${d.tribe}`).join()}`;
     setText(this.doubts, `Проб без толку, которые ещё помнит: ${Object.keys(lore).length - known.length}`);
     if (this.mind.dataset.key === key) return;
     this.mind.dataset.key = key;
     const nothing = (text: string) => el('li', { className: 'muted' }, text);
     this.bag.replaceChildren(...(bag.length ? bag.map(thingItem) : [nothing('руки пусты')]));
+    this.dealsTitle.hidden = this.deals.hidden = !deals.length;
+    this.deals.replaceChildren(...deals.map((d) => el('li', {}, `${capital(thingName(d.give))} → ${thingName(d.get)}, племя ${world.tribes.get(d.tribe)!.name}`)));
     this.lore.replaceChildren(...(known.length ? known.map((k) => el('li', {}, factText(world, k))) : [nothing('пока ничего, только пробует')]));
   }
 

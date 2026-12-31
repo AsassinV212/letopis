@@ -2,6 +2,8 @@ import { CONFIG } from '../config.ts';
 import { Pact, isSigned, type Relation } from '../sim/diplomacy.ts';
 import type { Entry, Job } from '../sim/mind.ts';
 import { Act, Form, LOG, Mat, Result, TREE, formOf, materialOf, thing, trialOf } from '../sim/things.ts';
+import type { Settlement } from '../sim/settlements.ts';
+import { goodsOf } from '../sim/trade.ts';
 import type { World } from '../sim/world.ts';
 
 const RAW: Record<number, string> = {
@@ -27,6 +29,11 @@ export function thingName(t: number): string {
   return RAW[m]!;
 }
 
+/** As the object of a verb: gives what, takes what. */
+export function objectName(t: number): string {
+  return thingName(t).replace('заострённая', 'заострённую').replace(/^(.*палк|руд)а$/, '$1у');
+}
+
 export function capital(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -39,6 +46,20 @@ export function from(name: string): string {
 /** С Орюрами. */
 export function withThem(name: string): string {
   return `с ${name.slice(0, -1)}ами`;
+}
+
+export function placeWord({ houses }: Settlement): string {
+  return houses < 1 ? 'развалины' : houses < 3 ? 'хутор' : houses < 10 ? 'деревня' : houses < 25 ? 'село' : 'город';
+}
+
+/** What people of tribe `id` swap with the others, empty if they never have. */
+export function tradeText({ a, swaps, flow }: Relation, id: number): string {
+  if (!swaps) return '';
+  const own = a === id ? 1 : -1;
+  const list = (goods: number[]) => goods.slice(0, 2).map(objectName).join(', ');
+  const out = list(goodsOf(flow, own as 1 | -1));
+  const back = list(goodsOf(flow, -own as 1 | -1));
+  return `Обменов: ${swaps}${out ? `. Отдают: ${out}` : ''}${back ? `. Получают: ${back}` : ''}`;
 }
 
 const DEALS: Record<number, string> = {
@@ -75,16 +96,20 @@ export function factText(world: World, key: number): string {
   if (result === Result.Fuel) return capital(`${thingName(a)} ${materialOf(a) === Mat.Coal ? 'горит, и огонь от него жарче' : 'горит в костре'}`);
   const makes = result === Result.Fire ? 'огонь' : result === Result.House ? 'дом' : thingName(result);
   if (result === Result.Sign) return `Чертить углём: ${thingName(b)} → знаки`;
+  if (result === Result.Road) return `Вбить в утоптанную землю: ${thingName(a)} → мощёная дорога`;
   if (a === TREE) return `Рубить дерево: ${thingName(b)} → ${makes}`;
   if (act === Act.Heat) return `Нагреть${heat > CONFIG.materials.wood.burn ? ' в жарком огне' : ''}: ${thingName(a)} → ${makes}`;
   return `${act === Act.Hit ? 'Ударить' : result === Result.Fire ? 'Тереть' : 'Соединить'}: ${thingName(a)} и ${thingName(b)} → ${makes}`;
 }
 
 /** What a person is doing right now. */
-export function jobText({ take, act, a, b, trial }: Job): string {
+export function jobText({ take, act, a, b, trial, trip }: Job): string {
+  if (trip?.deal) return `идёт меняться: отдаст ${objectName(trip.deal.give)}, хочет ${objectName(trip.deal.get)}`;
+  if (trip) return trip.back ? 'идёт в гости к соседям' : 'возвращается домой';
   if (take) return `идёт за находкой: ${thingName(a)}`;
   if (a === TREE) return `рубит дерево: ${thingName(b)}`;
   if (!trial && act === Act.Join && a === LOG && b === LOG) return 'строит дом';
+  if (act === Act.Hit && b < 0) return trial ? `пробует вбить в землю: ${thingName(a)}` : 'мостит дорогу';
   const what = b < 0 ? thingName(a) : `${thingName(a)} и ${thingName(b)}`;
   if (trial) return `${['пробует на вкус', 'пробует ударить', 'пробует соединить', 'пробует нагреть'][act]}: ${what}`;
   return `${['ест', 'мастерит', 'мастерит', 'у костра'][act]}: ${what}`;
@@ -103,4 +128,5 @@ export const MILESTONES: { name: string; reached: (key: number, result: number) 
   { name: 'Рубка деревьев', reached: (_, r) => r === LOG },
   { name: 'Дома из брёвен', reached: (_, r) => r === Result.House },
   { name: 'Знаки углём', reached: (_, r) => r === Result.Sign },
+  { name: 'Мощёные дороги', reached: (_, r) => r === Result.Road },
 ];

@@ -299,6 +299,70 @@ export const CONFIG = {
     openness: [0.25, 0.35, 0.6, 1, 1],
   },
 
+  /** Houses that stand together. */
+  settlements: {
+    /** Tiles from one house to the next within a settlement, and the least number of houses that make one. */
+    reach: 6,
+    least: 3,
+    /** People within this many tiles of a house live there. */
+    living: 8,
+    /** A settlement nobody has lived in for this long is deserted. */
+    emptyYears: 2,
+    /** The land that gives a place its name: within so many tiles, and the share of them by biome (water, beach, meadow, forest, mountain). */
+    nameReach: 6,
+    nameShare: [0, 0.06, 0, 0.45, 0.15],
+  },
+
+  /** Trails come from walking. Wear is counted in steps onto a tile. */
+  paths: {
+    /** Share of wear left after a quarter of a year. */
+    memory: 0.9,
+    /** Wear from which a trail can be seen, and at which it is a road, as good as it gets. */
+    trail: 6,
+    full: 20,
+    /** How much faster people walk on a full trail; stones add this share on top. */
+    faster: 0.3,
+    stoneEase: 0.7,
+    /** How far ahead people look for a trail, in tiles, and how much of a detour one is worth. */
+    lookAhead: 2.2,
+    pull: 0.9,
+    /** Shorter ways than this are walked straight. */
+    straight: 2.5,
+    /** Wear that makes people think of stones, how far around they look for such a place, and how long stones last unused. */
+    paveFrom: 20,
+    paveReach: 5,
+    stoneYears: 25,
+  },
+
+  /** Barter: two people swap one thing for another when both are better off. */
+  trade: {
+    /** Worth of a thing that can be made into something better, as a share of the worth of that. */
+    parts: 0.4,
+    /** Worth of food whose nutrition is 1, to the well fed and to the starving. */
+    foodFull: 0.05,
+    foodHungry: 1.2,
+    /** Both have to gain at least this much. */
+    gain: 0.04,
+    /** Who holds more of a grudge than this does not deal. */
+    grudge: -20,
+    /** How much a deal between tribes adds to their trust. */
+    trust: 3,
+    /** Deals with strangers a person remembers, how far they go for one in tiles, and how long a trip may take, in years. */
+    remembered: 3,
+    reach: 45,
+    tripYears: 2,
+    /** On the way people put up with hunger until this share of their energy is left. */
+    endurance: 0.5,
+    /** How far around the place they look for somebody to deal with, and how long they stay there, in ticks. */
+    market: 9,
+    stayTicks: 150,
+    /** Chance per idle thought to go and see the people of one of so many nearest settlements. */
+    visitChance: 0.045,
+    neighbours: 3,
+    /** Share of the count of goods exchanged between two tribes that is left after a quarter of a year. */
+    memory: 0.95,
+  },
+
   /**
    * What things are made of. People do not see these numbers, they find out by trying.
    * What is not listed is absent: such a thing cannot be eaten, does not burn and so on.

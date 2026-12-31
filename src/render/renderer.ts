@@ -13,6 +13,7 @@ import { BRICK, INK, PAPER } from './palette.ts';
 import { cloak, drawPersonFigure, drawPersonSketch } from './people.ts';
 import { drawHouse } from './houses.ts';
 import { Parchment } from './parchment.ts';
+import { drawPlaces, type Label } from './places.ts';
 import { drawGlow, drawHearth, drawThing } from './things.ts';
 
 const SKETCH_FROM = 20;
@@ -32,6 +33,8 @@ export class Renderer {
   readonly camera: Camera;
   readonly canvas: HTMLCanvasElement;
   selectedId = 0;
+  /** The settlement the player has chosen. */
+  selectedPlace = 0;
   brush: Brush | null = null;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly parchment = new Parchment();
@@ -67,7 +70,7 @@ export class Renderer {
     this.map = this.makeMap();
     this.borders = new Borders(world);
     this.poses.clear();
-    this.selectedId = 0;
+    this.selectedId = this.selectedPlace = 0;
     this.camera.setWorld(world.terrain.size);
   }
 
@@ -114,7 +117,7 @@ export class Renderer {
 
   /** Living things and fires are on the map only on charted land, and a tribe has to have them in sight. */
   isSeen(o: { x: number; y: number }): boolean {
-    if (!this.chart.known[Math.floor(o.y) * this.world.terrain.size + Math.floor(o.x)]) return false;
+    if (!this.isCharted(o)) return false;
     if (!this.viewer) return true;
     return this.watchers.some((w) => (w.x - o.x) ** 2 + (w.y - o.y) ** 2 <= w.vision ** 2);
   }
@@ -141,16 +144,16 @@ export class Renderer {
     this.drawCreatures(dt, speed);
     this.drawFires();
     this.borders.drawTies(ctx, camera, this.viewer);
-    this.borders.drawNames(ctx, camera);
+    this.drawPlaces(this.borders.drawNames(ctx, camera));
     this.drawNight(dt, speed);
     this.drawGlow();
     this.drawBrush();
   }
 
   private makeMap(former?: MapLayer): MapLayer {
-    const { terrain, plants } = this.world;
+    const { terrain, plants, paths } = this.world;
     const { known, memory } = this.chart;
-    return new MapLayer({ terrain, known, memory, trees: plants.trees, herbs: plants.herbs }, former?.coast);
+    return new MapLayer({ terrain, known, memory, trees: plants.trees, herbs: plants.herbs, wear: paths.wear, stones: paths.stones }, former?.coast);
   }
 
   private drawMap(dt: number, speed: number): void {
@@ -301,13 +304,33 @@ export class Renderer {
     }
   }
 
+  /** The settlement whose house is under a point of the canvas, 0 if there is none. */
+  pickPlace(sx: number, sy: number): number {
+    const { camera } = this;
+    let place = 0;
+    let best = Math.max(12, camera.scale * 1.1);
+    for (const h of this.world.houses) {
+      const d = Math.hypot(camera.toScreenX(h.x) - sx, camera.toScreenY(h.y) - sy);
+      if (!h.place || d >= best || !this.isCharted(h)) continue;
+      place = h.place;
+      best = d;
+    }
+    return place;
+  }
+
+  private isCharted(o: { x: number; y: number }): boolean {
+    return this.chart.known[Math.floor(o.y) * this.world.terrain.size + Math.floor(o.x)]! > 0;
+  }
+
+  private drawPlaces(taken: Label[]): void {
+    drawPlaces(this.ctx, this.camera, this.world.settlements.filter((s) => s.houses && this.isCharted(s)), this.selectedPlace, taken);
+  }
+
   private drawHouses(): void {
     const { ctx, camera } = this;
     const s = Math.max(6, camera.scale * 1.7);
-    const { known } = this.chart;
-    const n = this.world.terrain.size;
     const rows = this.world.houses.filter((h) => {
-      if (!known[Math.floor(h.y) * n + Math.floor(h.x)]) return false;
+      if (!this.isCharted(h)) return false;
       const x = camera.toScreenX(h.x);
       const y = camera.toScreenY(h.y);
       return x > -s && y > -s && x < camera.width + s && y < camera.height + s;

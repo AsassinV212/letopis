@@ -25,7 +25,7 @@ export const Act = { Eat: 0, Hit: 1, Join: 2, Heat: 3 } as const;
 export type ActId = (typeof Act)[keyof typeof Act];
 
 /** Results that are not a new thing. A result of 0 or more is the thing that comes out. */
-export const Result = { Nothing: -1, Fire: -2, Fuel: -3, Food: -4, Poison: -5, House: -6, Sign: -7 } as const;
+export const Result = { Nothing: -1, Fire: -2, Fuel: -3, Food: -4, Poison: -5, House: -6, Sign: -7, Road: -8 } as const;
 
 /** Something one can try: act, one or two things, heat of the fire. `b` is -1 where there is only one thing. */
 export interface Trial {
@@ -125,6 +125,8 @@ export class Things {
   }
 
   private struck(a: number, b: number): number {
+    // Driven into trodden ground, a hard stone with a flat side stays where it is.
+    if (b < 0) return formOf(a) === Form.Raw && propertiesOf(a).smooth && hardness(a) >= 0.5 ? Result.Road : Result.Nothing;
     const [hard, soft] = hardness(a) >= hardness(b) ? [a, b] : [b, a];
     if (propertiesOf(hard).stands) return Result.Nothing;
     if (propertiesOf(soft).stands) return formOf(hard) === Form.Edge && hardness(hard) > hardness(soft) ? LOG : Result.Nothing;
@@ -155,6 +157,7 @@ export class Things {
 /** Things that are gone once `result` came of a trial. */
 export function usedUp(trial: Trial, result: number): number[] {
   if (trial.act === Act.Join) return result >= 0 || result === Result.House ? [trial.a, trial.b] : result === Result.Fire ? [trial.a] : [];
+  if (trial.act === Act.Hit && result === Result.Road) return [trial.a];
   if (trial.act === Act.Hit) return result >= 0 && result !== LOG ? [thing(materialOf(result))] : [];
   if (trial.act === Act.Heat) return result === Result.Nothing ? [] : [trial.a];
   return result === Result.Nothing ? [] : [trial.a];

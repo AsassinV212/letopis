@@ -11,9 +11,11 @@ import { Relations, intermarry, keepWord } from './diplomacy.ts';
 import { Finds } from './finds.ts';
 import { burnDown, isStanding, nearestHouse, rot, type House } from './houses.ts';
 import { Knowledge } from './knowledge.ts';
+import { Paths } from './paths.ts';
 import { fade, newMind, recount, type Entry } from './mind.ts';
 import { Plants } from './plants.ts';
 import { Rng } from './rng.ts';
+import { survey, type Settlement } from './settlements.ts';
 import { SpeciesBook } from './species.ts';
 import { Biome, Terrain } from './terrain.ts';
 import { Things } from './things.ts';
@@ -54,12 +56,17 @@ export class World {
   /** The map of the chronicler: everything any tribe has ever charted. */
   readonly knowledge: Knowledge;
   readonly land: Land;
+  readonly paths: Paths;
   readonly things: Things;
   readonly finds: Finds;
   /** What the tribes discovered and forgot, oldest first. */
   chronicle: Entry[] = [];
   hearths: Hearth[] = [];
   houses: House[] = [];
+  /** Every settlement there ever was; the id is its place in the list, counted from 1. */
+  settlements: Settlement[] = [];
+  /** Things swapped so far. */
+  swaps = 0;
   readonly species: SpeciesBook;
   readonly rng: Rng;
   readonly grid: Grid<Creature>;
@@ -87,6 +94,7 @@ export class World {
     this.plants = new Plants(this.terrain);
     this.knowledge = new Knowledge(this.terrain.size);
     this.land = new Land(this.terrain.size);
+    this.paths = new Paths(this.terrain.size);
     this.species = new SpeciesBook(seed);
     this.things = new Things(seed);
     this.finds = new Finds(this.terrain, seed);
@@ -166,7 +174,9 @@ export class World {
     regroup(this);
     keepWord(this);
     rot(this);
+    survey(this);
     this.land.fade();
+    this.paths.fade();
     recount(this);
   }
 

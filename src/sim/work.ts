@@ -5,13 +5,15 @@ import { isPlant } from './finds.ts';
 import { Trait } from './genome.ts';
 import { Pact, trespass } from './diplomacy.ts';
 import { build, buildingSite, isStanding, nearestHouse } from './houses.ts';
-import { doubt, expects, learn, loreKey, notePlace, waysOf, witness, type Job, type Mind } from './mind.ts';
+import { doubt, expects, learn, loreKey, notePlace, waysOf, witness, type Deal, type Job, type Mind, type Trip } from './mind.ts';
 import {
   Act, Form, LOG, Mat, Result, TREE, burnHeat, burnLength, formOf, hardness, isDigger, materialOf, thing, usedUp, weaponPower, type ActId,
 } from './things.ts';
+import { exchange, findPartner } from './trade.ts';
 import type { Hearth, World } from './world.ts';
 
 const P = CONFIG.people;
+const T = CONFIG.trade;
 const YEAR = CONFIG.time.ticksPerYear;
 /** A weapon is worth the trouble when it is this much better than the own one. */
 const BETTER = 1.1;
@@ -60,17 +62,19 @@ function keep(world: World, c: Creature, t: number): void {
   m.bag.push(t);
 }
 
-/** What a digging stick and a log for a house are worth in the bag, next to the power of weapons (up to 1). */
-const DIGGER_WORTH = 0.3;
+/** What a digging stick, a log for a house and a stone for a road are worth in the bag, next to the power of weapons (up to 1). */
+export const DIGGER_WORTH = 0.3;
 const HOUSE_WORTH = 2;
+const ROAD_WORTH = 0.15;
 
 /** Thing -> how good the best thing is that this person knows how to make of it: weapons better than their own, tools, a house. */
-function usesOf(world: World, c: Creature): Map<number, number> {
+export function usesOf(world: World, c: Creature): Map<number, number> {
   const m = c.mind!;
   const uses = new Map<number, number>();
-  const ways = waysOf(world, m).filter(({ gives }) => gives >= 0 || gives === Result.House);
+  const ways = waysOf(world, m).filter(({ gives }) => gives >= 0 || gives === Result.House || gives === Result.Road);
   for (const { gives } of ways) {
     if (gives === Result.House) uses.set(gives, HOUSE_WORTH);
+    else if (gives === Result.Road) uses.set(gives, ROAD_WORTH);
     else if (isDigger(gives)) uses.set(gives, DIGGER_WORTH);
     else if (weaponPower(gives) > weaponOf(c) * BETTER) uses.set(gives, weaponPower(gives));
   }
@@ -264,7 +268,35 @@ function stepTowards(world: World, c: Creature, goal: number, depth = 0): Job | 
     }
     if (step) return step;
   }
+  // What one cannot come by alone, others may give for something else.
+  for (const deal of m.deals) {
+    if (deal.get !== goal || deal.give === goal || squared(deal.x - c.x, deal.y - c.y) > T.reach * T.reach) continue;
+    const step = m.bag.includes(deal.give) ? tripFor(world, c, deal) : stepTowards(world, c, deal.give, depth + 1);
+    if (step) return step;
+  }
   return null;
+}
+
+/** Goes to where the thing was to be had before, with what they took for it. */
+function tripFor(world: World, c: Creature, deal: Deal): Job {
+  return travel(world, deal, { deal: { ...deal }, back: { x: c.x, y: c.y } });
+}
+
+function travel(world: World, { x, y }: { x: number; y: number }, trip: Trip): Job {
+  return { take: null, act: Act.Join, a: -1, b: -1, x, y, done: 0, until: world.tick + T.tripYears * YEAR, trial: false, food: false, trip };
+}
+
+/** With nothing else to do, people now and then go and see how those in the next settlements live. Nobody goes where they are not welcome. */
+function visit(world: World, c: Creature): Job | null {
+  if (c.age < c.maturity || world.rng.next() >= T.visitChance * 2 * c.genome[Trait.Social]!) return null;
+  const near = world.settlements.filter((s) => {
+    if (s.ended || (s.tribe !== c.tribe && !world.relations.pact(s.tribe, c.tribe))) return false;
+    const d = squared(s.x - c.x, s.y - c.y);
+    return d > T.market * T.market && d < T.reach * T.reach;
+  });
+  if (!near.length) return null;
+  near.sort((p, q) => squared(p.x - c.x, p.y - c.y) - squared(q.x - c.x, q.y - c.y) || p.id - q.id);
+  return travel(world, near[world.rng.int(Math.min(T.neighbours, near.length))]!, { deal: null, back: { x: c.x, y: c.y } });
 }
 
 /** Hotter fuel burns longer as well. */
@@ -312,6 +344,7 @@ function betterWeapon(world: World, c: Creature): Job | null {
   for (const { gives } of waysOf(world, m)) {
     if (gives >= 0 && weaponPower(gives) > own * BETTER && !known.includes(gives)) known.push(gives);
   }
+  for (const { get } of m.deals) if (weaponPower(get) > own * BETTER && !known.includes(get)) known.push(get);
   known.sort((x, y) => weaponPower(y) - weaponPower(x) || x - y);
   for (const t of known) {
     const step = stepTowards(world, c, t);
@@ -333,6 +366,16 @@ function getDigger(world: World, c: Creature): Job | null {
   return c.mind!.bag.some(isDigger) ? null : stepTowards(world, c, thing(Mat.Wood, Form.Edge));
 }
 
+/** Where everybody walks the ground turns to mud. Those who know what stones are good for lay them there. */
+function pave(world: World, c: Creature): Job | null {
+  if (!waysOf(world, c.mind!).some((w) => w.gives === Result.Road)) return null;
+  const tile = world.paths.busiest(c.x, c.y, CONFIG.paths.paveReach);
+  if (tile < 0) return null;
+  const n = world.terrain.size;
+  const step = stepTowards(world, c, Result.Road);
+  return step && !step.take && step.act === Act.Hit && step.b < 0 ? { ...step, x: (tile % n) + 0.5, y: Math.floor(tile / n) + 0.5 } : step;
+}
+
 /** Curiosity: does something with the things at hand that has not been tried yet, or fetches a thing that promises something new. */
 function tinker(world: World, c: Creature, seen: Map<number, number>): Job | null {
   const m = c.mind!;
@@ -341,6 +384,10 @@ function tinker(world: World, c: Creature, seen: Map<number, number>): Job | nul
   const ideas = m.bag.flatMap((a, i) => [
     ...untried(world, m, hearth, a), ...m.bag.slice(i + 1).flatMap((b) => untried(world, m, hearth, a, b)),
   ]);
+  if (world.paths.isTrail(tileOf(world, c))) {
+    // Ground that has been trodden hard bears a blow.
+    for (const t of m.bag) if (formOf(t) === Form.Raw && hardness(t) >= 0.1 && t !== LOG && m.lore[loreKey(world, Act.Hit, t, -1, 0)] === undefined) ideas.push([Act.Hit, t, -1]);
+  }
   const tree = seen.get(Mat.Wood);
   if (tree !== undefined) ideas.push(...m.bag.flatMap((tool) => untried(world, m, null, TREE, tool)));
   if (ideas.length) {
@@ -364,17 +411,23 @@ function tinker(world: World, c: Creature, seen: Map<number, number>): Job | nul
 export function isSpare(c: Creature, action: ActionId): boolean {
   if (action === Action.Herd) return true;
   if (action === Action.Rest) return c.health > P.fitForWork;
-  return action === Action.Graze && c.energy > maxEnergy(c) * P.peckish;
+  // Travellers do not stop at every bush.
+  return action === Action.Graze && c.energy > maxEnergy(c) * (c.mind?.job?.trip ? T.endurance : P.peckish);
 }
 
 /** Plans what this person needs or is curious about. False: nothing to do, go and see the island. */
 export function findWork(world: World, c: Creature): boolean {
   const m = c.mind!;
   if (m.job && !m.job.food) return true;
+  if (m.pending) {
+    m.job = m.pending;
+    m.pending = null;
+    return true;
+  }
   if (c.age < c.maturity * 0.5) return false;
   const seen = lookAround(world, c);
   m.job = tendFire(world, c) ?? (weaponOf(c) ? null : betterWeapon(world, c)) ?? buildHouse(world, c) ?? getDigger(world, c) ??
-    betterWeapon(world, c) ?? (m.rest <= 0 ? tinker(world, c, seen) : null);
+    betterWeapon(world, c) ?? pave(world, c) ?? (m.rest <= 0 ? tinker(world, c, seen) : null) ?? visit(world, c);
   return m.job !== null;
 }
 
@@ -387,6 +440,7 @@ export function forage(world: World, c: Creature): boolean {
   const job = findFood(world, c, share < P.desperate);
   if (!job) return false;
   job.food = true;
+  if (m.job?.trip) m.pending = m.job;
   m.job = job;
   return true;
 }
@@ -432,8 +486,12 @@ function tileOf(world: World, { x, y }: { x: number; y: number }): number {
 
 /** The way is blocked or took too long. */
 export function giveUp(world: World, c: Creature): void {
-  const { job } = c.mind!;
-  if (job?.take) forgetPlace(world, c, materialOf(job.a), job.take.tile);
+  const { job, deals } = c.mind!;
+  if (job?.trip?.deal) {
+    // Nobody there wants it any more.
+    const { get, tribe } = job.trip.deal;
+    c.mind!.deals = deals.filter((d) => d.get !== get || d.tribe !== tribe);
+  } else if (job?.take) forgetPlace(world, c, materialOf(job.a), job.take.tile);
   else if (job?.a === TREE) forgetPlace(world, c, Mat.Wood, tileOf(world, job));
   c.mind!.job = null;
 }
@@ -458,6 +516,10 @@ function hasThing(world: World, material: number, tile: number): boolean {
 export function doWork(world: World, c: Creature): void {
   const m = c.mind!;
   const job = m.job!;
+  if (job.trip) {
+    arrive(world, c, job, job.trip);
+    return;
+  }
   if (job.take) {
     m.job = null;
     take(world, c, materialOf(job.a), job.take.tile, job.food);
@@ -468,6 +530,31 @@ export function doWork(world: World, c: Creature): void {
   if (++job.done < workTime(job)) return;
   m.job = null;
   tryOut(world, c, job);
+}
+
+/** Among the others: walks up to somebody, to swap as planned or just to talk, and goes home in the end. */
+function arrive(world: World, c: Creature, job: Job, { deal, back }: Trip): void {
+  const m = c.mind!;
+  if (!back) {
+    m.job = null;
+    return;
+  }
+  const home = () => (m.job = travel(world, back, { deal: null, back: null }));
+  if (job.done++ > T.stayTicks || (deal && !m.bag.includes(deal.give))) {
+    if (deal) giveUp(world, c);
+    home();
+    return;
+  }
+  if (job.done % 10 !== 1) return;
+  const other = findPartner(world, c, deal);
+  if (!other) return;
+  if (squared(other.x - c.x, other.y - c.y) > P.talkRange * P.talkRange) {
+    job.x = other.x;
+    job.y = other.y;
+  } else if (deal) {
+    exchange(world, c, other, deal.give, deal.get);
+    home();
+  }
 }
 
 function workTime({ act, a, b }: Job): number {
@@ -510,6 +597,8 @@ function tryOut(world: World, c: Creature, job: Job): void {
     const luck = (act === Act.Join ? P.rubChance : 0.6) * Math.min(1.5, 1 / Math.max(0.3, climate.rain));
     if (rng.next() >= luck) result = Result.Nothing;
   }
+  // On loose ground a stone sinks in and is gone.
+  if (result === Result.Road && !world.paths.isTrail(tileOf(world, job))) result = Result.Nothing;
   if (trial) m.rest = P.trialPauseYears * YEAR * (1.5 - c.genome[Trait.Curiosity]!);
   const knows = result !== Result.Nothing;
   if (knows) learn(world, c, key, 'found');
@@ -526,6 +615,8 @@ function tryOut(world: World, c: Creature, job: Job): void {
     keep(world, c, result);
   } else if (result === Result.House) {
     build(world, c, 2);
+  } else if (result === Result.Road) {
+    world.paths.pave(tileOf(world, job));
   } else if (result === Result.Sign) {
     // Lines that mean something to whoever knows them. What they are good for shows when tribes come to terms.
   } else if (result === Result.Fire) {
