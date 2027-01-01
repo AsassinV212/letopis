@@ -4,6 +4,7 @@ import type { Sample } from './history.ts';
 import type { Relation } from './diplomacy.ts';
 import type { House } from './houses.ts';
 import { copyMind, newMind, type Entry } from './mind.ts';
+import type { Settlement } from './settlements.ts';
 import type { Species } from './species.ts';
 import { Knowledge } from './knowledge.ts';
 import { DYES, type Tribe } from './tribes.ts';
@@ -36,6 +37,10 @@ export interface Save {
   chronicle?: Entry[];
   hearths?: Hearth[];
   houses?: House[];
+  /** Missing in worlds saved before houses grew into settlements and feet wore trails. */
+  settlements?: Settlement[];
+  paths?: { wear: string; stones: string };
+  swaps?: number;
   /** Missing in worlds saved before tribes came to terms. */
   relations?: Relation[];
   picked?: [number, number][];
@@ -95,7 +100,10 @@ export function saveWorld(w: World): Save {
     chronicle: w.chronicle.map((e) => ({ ...e })),
     hearths: w.hearths.map((h) => ({ ...h })),
     houses: w.houses.map((h) => ({ ...h })),
-    relations: [...w.relations.all.values()].map((r) => ({ ...r, speakers: [...r.speakers] })),
+    settlements: w.settlements.map((s) => ({ ...s })),
+    paths: { wear: pack(w.paths.wear), stones: pack(w.paths.stones) },
+    swaps: w.swaps,
+    relations: [...w.relations.all.values()].map((r) => ({ ...r, speakers: [...r.speakers], flow: { ...r.flow } })),
     picked: [...w.finds.bare],
     history: w.history.slice(),
     known: pack(w.knowledge.known),
@@ -119,7 +127,13 @@ export function loadWorld(save: Save): World {
   for (const s of save.species) w.species.all.set(s.id, { ...s, centre: [...s.centre] });
   w.chronicle = (save.chronicle ?? []).map((e) => ({ ...e }));
   w.hearths = (save.hearths ?? []).map((h) => ({ ...h }));
-  w.houses = (save.houses ?? []).map((h) => ({ ...h }));
+  w.houses = (save.houses ?? []).map((h) => ({ ...h, place: h.place ?? 0 }));
+  w.settlements = (save.settlements ?? []).map((s) => ({ ...s }));
+  w.swaps = save.swaps ?? 0;
+  if (save.paths) {
+    w.paths.wear.set(unpackFloats(save.paths.wear));
+    w.paths.stones.set(unpack(save.paths.stones));
+  }
   for (const [tile, until] of save.picked ?? []) w.finds.bare.set(tile, until);
   for (const { genes, ...state } of save.creatures) {
     // Saves made before a field existed get its starting value.
@@ -150,7 +164,7 @@ export function loadWorld(save: Save): World {
   if (save.relations) {
     for (const r of save.relations) {
       w.relations.start(r.a, r.b, 0, 0);
-      Object.assign(w.relations.of(r.a, r.b)!, { ...r, speakers: [...r.speakers] });
+      Object.assign(w.relations.of(r.a, r.b)!, { ...r, speakers: [...r.speakers], swaps: r.swaps ?? 0, flow: { ...r.flow } });
     }
   } else {
     // Acquaintances of old worlds start from scratch.

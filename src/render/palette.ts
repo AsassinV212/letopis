@@ -6,6 +6,7 @@ export const SEA_RGB = [104, 138, 150] as const;
 export const MEADOW_RGB = [163, 166, 104] as const;
 export const FOREST_RGB = [96, 122, 82] as const;
 export const MOUNTAIN_RGB = [158, 138, 112] as const;
+export const EARTH_RGB = [178, 140, 92] as const;
 export const BEACH_RGB = [222, 196, 140] as const;
 export const BRICK = '#9c4a32';
 

@@ -3,6 +3,7 @@ import type { Creature } from './creature.ts';
 import { Trait } from './genome.ts';
 import { parley, type PactId } from './diplomacy.ts';
 import { meet, tellOf } from './society.ts';
+import { barter, recall } from './trade.ts';
 import { Act, Result, trialKey, trialOf, type ActId, type Trial } from './things.ts';
 import type { Tribe } from './tribes.ts';
 import type { World } from './world.ts';
@@ -26,6 +27,24 @@ export interface Job {
   trial: boolean;
   /** Done by the hungry instead of grazing; everything else is done while exploring. */
   food: boolean;
+  /** A long way to other people, or back from them. */
+  trip?: Trip | null;
+}
+
+export interface Trip {
+  /** What is to be swapped there; null when one merely wants to see how the neighbours are doing. */
+  deal: Deal | null;
+  /** Where to return to afterwards; null on the way back. */
+  back: { x: number; y: number } | null;
+}
+
+/** Strangers at a place have taken one thing for another before, and may again. */
+export interface Deal {
+  give: number;
+  get: number;
+  x: number;
+  y: number;
+  tribe: number;
 }
 
 /** Something a person knows how to do, and what it gives. */
@@ -43,7 +62,11 @@ export interface Mind {
   ways: Way[] | undefined;
   /** Material -> tile where it was last seen. */
   places: Record<number, number>;
+  /** Where strangers swap what for what, the latest last. */
+  deals: Deal[];
   job: Job | null;
+  /** A trip broken off to look for food; it goes on afterwards. */
+  pending: Job | null;
   /** Ticks until curiosity wakes again. */
   rest: number;
   /** A hearth is close by. */
@@ -53,7 +76,8 @@ export interface Mind {
 }
 
 /** What happens to knowledge, and what happens to tribes. */
-export type EventKind = 'found' | 'heard' | 'lost' | 'split' | 'joined' | 'met' | 'gone' | 'pact' | 'broken' | 'lapsed';
+export type EventKind = 'found' | 'heard' | 'lost' | 'split' | 'joined' | 'met' | 'gone' | 'pact' | 'broken' | 'lapsed' |
+  'settled' | 'merged' | 'deserted' | 'trade';
 
 /** A line of the chronicle. `trial` means something only for the first three kinds. */
 export interface Entry {
@@ -63,23 +87,34 @@ export interface Entry {
   trial: number;
   /** Who did it, 0 when nobody in particular. */
   person: number;
-  /** The other tribe: the one split from, joined, met or agreed with. */
+  /** The other tribe: the one split from, joined, met, agreed or traded with. */
   other?: number;
   /** What was agreed on, broken off or forgotten. */
   pact?: PactId;
+  /** What `tribe` gave to `other` and what it got for it. */
+  goods?: [number, number];
+  /** The settlement it happened to, and the one it became part of. */
+  place?: number;
+  into?: number;
   /** Nobody else on the island knew it before, or nobody knows it any more. */
   wide?: boolean;
 }
 
 export function newMind(): Mind {
-  return { bag: [], lore: {}, ways: undefined, places: {}, job: null, rest: 0, warm: false, away: 0 };
+  return { bag: [], lore: {}, ways: undefined, places: {}, deals: [], job: null, pending: null, rest: 0, warm: false, away: 0 };
 }
 
 export function copyMind(m: Mind): Mind {
   return {
     bag: [...m.bag], lore: { ...m.lore }, ways: undefined, places: { ...m.places }, rest: m.rest, warm: m.warm, away: m.away ?? 0,
-    job: m.job && { ...m.job, take: m.job.take && { ...m.job.take } },
+    deals: (m.deals ?? []).map((d) => ({ ...d })),
+    job: m.job && copyJob(m.job), pending: m.pending ? copyJob(m.pending) : null,
   };
+}
+
+function copyJob(job: Job): Job {
+  const { take, trip } = job;
+  return { ...job, take: take && { ...take }, trip: trip && { deal: trip.deal && { ...trip.deal }, back: trip.back && { ...trip.back } } };
 }
 
 /** What a person expects from a trial: undefined if they have no idea. */
@@ -144,7 +179,7 @@ export function witness(world: World, c: Creature, key: number, knows: boolean):
   });
 }
 
-/** A person tells a neighbour one thing they know. Sociable people talk more. */
+/** A person tells a neighbour one thing they know, and they swap things if it suits both. Sociable people talk more. */
 export function teach(world: World, c: Creature, pupil: Creature): void {
   const openness = pupil.tribe === c.tribe ? 1 : CONFIG.diplomacy.openness[world.relations.pact(c.tribe, pupil.tribe)]!;
   const chance = P.teachChance * 2 * c.genome[Trait.Social]! * openness;
@@ -154,8 +189,12 @@ export function teach(world: World, c: Creature, pupil: Creature): void {
     describe(world, world.tribes.get(c.tribe)!, world.tribes.get(pupil.tribe)!);
     parley(world, c, pupil);
   }
-  if (known.length === 0) return;
-  learn(world, pupil, known[world.rng.int(known.length)]!.key, 'heard');
+  barter(world, c, pupil);
+  const { deals } = c.mind!;
+  if (known.length + deals.length === 0) return;
+  const topic = world.rng.int(known.length + deals.length);
+  if (topic < known.length) learn(world, pupil, known[topic]!.key, 'heard');
+  else if (deals[topic - known.length]!.tribe !== pupil.tribe) recall(pupil.mind!.deals, { ...deals[topic - known.length]! });
 }
 
 /** Strangers tell each other where on the island to find something, and what the land looks like there. */

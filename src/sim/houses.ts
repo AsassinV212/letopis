@@ -14,6 +14,8 @@ export interface House {
   y: number;
   tribe: number;
   logs: number;
+  /** The settlement it belongs to, 0 if it stands alone. */
+  place: number;
 }
 
 export function isStanding(h: House): boolean {
@@ -52,15 +54,29 @@ export function roomAround(world: World, c: Creature, reach: number): number {
   return Math.min(room, P.houseRoomMost);
 }
 
+function unfinishedNear(world: World, c: Creature): House | null {
+  return nearestHouse(world, c, P.buildReach, (h) => h.logs <= P.houseLogs - 2 && (h.tribe === c.tribe || world.relations.pact(h.tribe, c.tribe) === Pact.Alliance));
+}
+
+/** The tribe has fewer places under its roofs than people. */
+function isCrowded(world: World, tribe: number): boolean {
+  let roofs = 0;
+  for (const h of world.houses) if (h.tribe === tribe) roofs++;
+  return roofs * P.houseRoom < world.tribes.get(tribe)!.count;
+}
+
+/** Whether this person has a use for logs. */
+export function roofsShort(world: World, c: Creature): boolean {
+  return isCrowded(world, c.tribe) || unfinishedNear(world, c) !== null;
+}
+
 /** Where this person would put logs: on an unfinished or rotten house of their own or of allies, or on a new one if roofs are short. Null: no need. */
 export function buildingSite(world: World, c: Creature): { x: number; y: number } | null {
   const { terrain, plants, rng } = world;
-  const unfinished = nearestHouse(world, c, P.buildReach, (h) => h.logs <= P.houseLogs - 2 && (h.tribe === c.tribe || world.relations.pact(h.tribe, c.tribe) === Pact.Alliance));
+  const unfinished = unfinishedNear(world, c);
   if (unfinished) return { x: unfinished.x, y: unfinished.y };
+  if (!isCrowded(world, c.tribe)) return null;
   const tribe = world.tribes.get(c.tribe)!;
-  let roofs = 0;
-  for (const h of world.houses) if (h.tribe === c.tribe) roofs++;
-  if (roofs * P.houseRoom >= tribe.count) return null;
   // Beside the neighbours, else near the fireplace of the tribe, else where they are.
   let base: { x: number; y: number } = nearestHouse(world, c, P.buildReach, (h) => h.tribe === c.tribe) ?? c;
   if (base === c && tribe.home && (tribe.home.x - c.x) ** 2 + (tribe.home.y - c.y) ** 2 < P.buildReach ** 2) base = tribe.home;
@@ -79,7 +95,7 @@ export function buildingSite(world: World, c: Creature): { x: number; y: number 
 export function build(world: World, c: Creature, logs: number): void {
   const site = nearestHouse(world, c, 1.3, () => true);
   if (site) site.logs = Math.min(P.houseLogs, site.logs + logs);
-  else world.houses.push({ x: Math.floor(c.x) + 0.5, y: Math.floor(c.y) + 0.5, tribe: c.tribe, logs });
+  else world.houses.push({ x: Math.floor(c.x) + 0.5, y: Math.floor(c.y) + 0.5, tribe: c.tribe, logs, place: 0 });
 }
 
 /** Called four times a year. Houses of those who are gone stand until they rot. */

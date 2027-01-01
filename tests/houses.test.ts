@@ -76,7 +76,7 @@ function live(w: World): void {
 
 test('a house gives room and warmth until it has rotted, and burns with the woods', () => {
   const { w, c } = builder();
-  const house = { x: c.x, y: c.y, tribe: c.tribe, logs: P.houseLogs };
+  const house = { x: c.x, y: c.y, tribe: c.tribe, logs: P.houseLogs, place: 0 };
   w.houses = [house];
   expect(roomAround(w, c, 10)).toBe(P.houseRoom);
   live(w);
@@ -94,7 +94,7 @@ test('a house gives room and warmth until it has rotted, and burns with the wood
 
 test('worlds with houses are saved whole, and older saves have none', () => {
   const { w, c } = builder();
-  w.houses = [{ x: c.x, y: c.y, tribe: c.tribe, logs: 4 }];
+  w.houses = [{ x: c.x, y: c.y, tribe: c.tribe, logs: 4, place: 0 }];
   const save = JSON.parse(JSON.stringify(saveWorld(w))) as Save;
   expect(loadWorld(save).houses).toEqual(w.houses);
   delete save.houses;

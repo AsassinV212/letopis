@@ -7,8 +7,9 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import { CONFIG } from '../src/config.ts';
 import type { Sample } from '../src/sim/history.ts';
 import { Act, Form, LOG, Mat, Result, formOf, materialOf, trialOf } from '../src/sim/things.ts';
-import { Pact } from '../src/sim/diplomacy.ts';
+import { Pact, type Relation } from '../src/sim/diplomacy.ts';
 import { isStanding } from '../src/sim/houses.ts';
+import { linkedTo } from '../src/sim/settlements.ts';
 import type { Entry } from '../src/sim/mind.ts';
 import { World, type DeathCause } from '../src/sim/world.ts';
 
@@ -49,10 +50,18 @@ interface Report {
   inUse: { spears: number; iron: number; hearths: number; houses: number };
   /** Agreements in force at the end, by number of the pact, and the year of the first of each kind. */
   pacts: { now: number[]; first: number[] };
+  /** Settlements at the end, all there ever were, houses in the largest, and how many have a trail to another one. */
+  places: { now: number; ever: number; largest: number; linked: number };
+  /** Tiles with a trail and with stones at the end. */
+  roads: { trails: number; stones: number };
+  /** Things swapped in all and between tribes, and the pairs of living tribes that trade. */
+  trade: { swaps: number; abroad: number; pairs: number };
+  /** Year of the first settlement and of the first swap between tribes. */
+  firsts: { settled?: number; trade?: number };
   seconds: number;
 }
 
-const STEPS = ['fire', 'spear', 'cooking', 'coal fire', 'IRON', 'iron knife', 'iron spear', 'log', 'house', 'signs'];
+const STEPS = ['fire', 'spear', 'cooking', 'coal fire', 'IRON', 'iron knife', 'iron spear', 'log', 'house', 'signs', 'paving'];
 
 /** Step of development a piece of knowledge belongs to. */
 function stepOf(world: World, key: number): string | null {
@@ -63,6 +72,7 @@ function stepOf(world: World, key: number): string | null {
   if (result === Result.Fuel) return materialOf(trial.a) === Mat.Coal ? 'coal fire' : null;
   if (result === Result.House) return 'house';
   if (result === Result.Sign) return 'signs';
+  if (result === Result.Road) return 'paving';
   if (result === LOG) return 'log';
   if (result < 0) return trial.act === Act.Eat && result === Result.Food ? 'food' : null;
   const iron = materialOf(result) === Mat.Iron;
@@ -76,13 +86,18 @@ function run(seed: number, years: number): Report {
   const world = new World(seed);
   const end = years * CONFIG.time.ticksPerYear;
   const steps: Record<string, number> = {};
-  const lore = { found: 0, heard: 0, lost: 0, split: 0, joined: 0, met: 0, gone: 0, pact: 0, broken: 0, lapsed: 0 };
+  const lore = { found: 0, heard: 0, lost: 0, split: 0, joined: 0, met: 0, gone: 0, pact: 0, broken: 0, lapsed: 0, settled: 0, merged: 0, deserted: 0, trade: 0 };
+  const firsts: Report['firsts'] = {};
   const firstPacts = [0, 0, 0, 0, 0];
+  /** Relations of all tribes that ever traded; those of the dead ones are kept here. */
+  const abroad = new Set<Relation>();
   // Counted as they are written down: the chronicle itself is trimmed, and its ticks may be one ahead of a step.
   const note = world.note.bind(world);
   world.note = (e) => {
     note(e);
     lore[e.kind]++;
+    if (e.kind === 'settled' || e.kind === 'trade') firsts[e.kind] ??= Math.floor(world.year);
+    if (e.kind === 'trade') abroad.add(world.relations.of(e.tribe, e.other!)!);
     if (e.kind === 'pact') firstPacts[e.pact!] ||= Math.floor(world.year);
     if (e.kind !== 'found' && e.kind !== 'heard') return;
     const step = stepOf(world, e.trial);
@@ -98,6 +113,8 @@ function run(seed: number, years: number): Report {
   const people = world.creatures.filter((c) => c.tribe);
   const living = [...world.tribes.values()].filter((t) => t.count > 0);
   const having = (test: (t: number) => boolean) => minds.filter((m) => m.bag.some(test)).length;
+  const places = world.settlements.filter((s) => s.houses > 0);
+  const tiles = world.terrain.landTiles;
   let generation = 0;
   for (const c of world.creatures) if (!c.tribe) generation = Math.max(generation, c.generation);
   return {
@@ -111,6 +128,13 @@ function run(seed: number, years: number): Report {
     },
     keepers, inUse: { spears: having((t) => formOf(t) === Form.Hafted), iron: having((t) => materialOf(t) === Mat.Iron), hearths: world.hearths.length, houses: world.houses.filter(isStanding).length },
     pacts: { now: Object.values(Pact).map((p) => [...world.relations.all.values()].filter((r) => r.pact === p).length), first: firstPacts },
+    places: {
+      now: places.length, ever: world.settlements.length, largest: Math.max(0, ...places.map((s) => s.houses)),
+      linked: places.filter((s) => linkedTo(world, s).length > 0).length,
+    },
+    roads: { trails: tiles.filter((i) => world.paths.isTrail(i)).length, stones: world.paths.stones.reduce((n, s) => n + (s ? 1 : 0), 0) },
+    trade: { swaps: world.swaps, abroad: [...abroad].reduce((n, r) => n + r.swaps, 0), pairs: [...world.relations.all.values()].filter((r) => r.swaps).length },
+    firsts,
   };
 }
 
@@ -178,6 +202,8 @@ if (!isMainThread) {
     console.log(`   agreements at the end: none ${strangers}, passage ${passage}, help ${help}, friendship ${friends}, alliance ${allies} | first in year ${r.pacts.first.slice(1).map((y) => y || '-').join(', ')} | made ${r.lore.pact}, broken ${r.lore.broken}, lapsed ${r.lore.lapsed}`);
     const { spears, iron, hearths, houses } = r.inUse;
     console.log(`   at the end: known to ${STEPS.map((k) => `${k} ${r.keepers[k] ?? 0}`).join(', ')} | people with a spear ${spears}, with iron ${iron}, hearths ${hearths}, houses ${houses}`);
+    console.log(`   settlements ${r.places.now} of ${r.places.ever}, largest ${r.places.largest} houses, with a trail to another ${r.places.linked}, first in year ${r.firsts.settled ?? '-'}, merged ${r.lore.merged}, deserted ${r.lore.deserted} | tiles with trails ${r.roads.trails}, with stones ${r.roads.stones}`);
+    console.log(`   swaps ${r.trade.swaps}, between tribes ${r.trade.abroad}, first in year ${r.firsts.trade ?? '-'}, pairs trading ${r.trade.pairs}`);
     console.log(`   shift in initial sd: ${j.shifts.map((s) => `${s.name} ${s.sd >= 0 ? '+' : ''}${s.sd.toFixed(1)}`).join(', ')}`);
     console.log(`   births ${r.births}, deaths ${Object.entries(r.deaths).map(([k, v]) => `${k} ${v}`).join(', ')}`);
     if (process.argv.includes('--trace')) {

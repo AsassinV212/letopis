@@ -24,6 +24,10 @@ export interface Relation {
   /** Tick of the present agreement, and when a signed one runs out. */
   since: number;
   until: number;
+  /** Things swapped between their people so far. */
+  swaps: number;
+  /** Goods lately: thing -> how many more of them went from `a` to `b` than back. */
+  flow: Record<number, number>;
 }
 
 export function isSigned(pact: PactId): boolean {
@@ -45,7 +49,7 @@ export class Relations {
   }
 
   start(a: number, b: number, trust: number, tick: number): void {
-    this.all.set(keyOf(a, b), { a: Math.min(a, b), b: Math.max(a, b), trust, pact: Pact.None, speakers: [0, 0], since: tick, until: 0 });
+    this.all.set(keyOf(a, b), { a: Math.min(a, b), b: Math.max(a, b), trust, pact: Pact.None, speakers: [0, 0], since: tick, until: 0, swaps: 0, flow: {} });
   }
 
   /** A tribe is no more. */
@@ -86,6 +90,19 @@ export function parley(world: World, c: Creature, o: Creature): void {
   }
 }
 
+/** People of two tribes have swapped `give` for `get`, and both are content. */
+export function befriend(world: World, c: Creature, o: Creature, give: number, get: number): void {
+  const r = world.relations.of(c.tribe, o.tribe);
+  if (!r) return;
+  change(r, CONFIG.trade.trust * (1 - r.trust / 100));
+  const way = c.tribe === r.a ? 1 : -1;
+  r.flow[give] = (r.flow[give] ?? 0) + way;
+  r.flow[get] = (r.flow[get] ?? 0) - way;
+  if (r.swaps++) return;
+  const first = ![...world.relations.all.values()].some((q) => q !== r && q.swaps);
+  world.note({ tick: world.tick, kind: 'trade', tribe: c.tribe, trial: 0, person: c.id, other: o.tribe, goods: [give, get], wide: first });
+}
+
 /** A child of parents from two tribes makes them kin. */
 export function intermarry(world: World, a: number, b: number): void {
   const r = a !== b && world.relations.of(a, b);
@@ -112,6 +129,10 @@ export function trespass(world: World, c: Creature, x: number, y: number, allowe
 export function keepWord(world: World): void {
   for (const r of world.relations.all.values()) {
     r.trust *= D.cooling;
+    for (const t of Object.keys(r.flow).map(Number)) {
+      r.flow[t]! *= CONFIG.trade.memory;
+      if (Math.abs(r.flow[t]!) < 0.2) delete r.flow[t];
+    }
     if (!r.pact) continue;
     const forgotten = isSigned(r.pact) ? world.tick > r.until : !r.speakers.some((id) => world.byId.has(id));
     if (!forgotten && r.trust >= D.trustFor[r.pact]! - D.slack) continue;

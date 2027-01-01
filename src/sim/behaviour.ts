@@ -12,6 +12,7 @@ import type { Carcass, World } from './world.ts';
 
 const C = CONFIG.creatures;
 const P = CONFIG.people;
+const W = CONFIG.paths;
 const senses = new Float64Array(SENSE_COUNT);
 const scores = new Float64Array(ACTION_COUNT);
 /** Used over and over: whoever stands within reach. */
@@ -347,6 +348,7 @@ function wander(world: World, c: Creature, reach: number): void {
       if (!known[Math.floor(y) * terrain.size + Math.floor(x)]) score += c.genome[Trait.Curiosity]! * 2;
       const owner = land.ownerAt(x, y);
       if (owner && owner !== c.tribe && !world.relations.pact(owner, c.tribe)) score -= P.respect;
+      score += W.pull * world.paths.ease(Math.floor(y) * terrain.size + Math.floor(x));
     }
     if (score > best) {
       best = score;
@@ -471,6 +473,34 @@ function attack(world: World, c: Creature, body: number): void {
   }
 }
 
+/** Cosine and sine of the turns people consider when they look for a trail that leads their way. */
+const TURNS = [[0.92, 0.392], [0.92, -0.392], [0.72, 0.694], [0.72, -0.694]] as const;
+
+/** Turns a heading towards a trail, if one goes roughly the same way. */
+function followTrail(world: World, c: Creature, dx: number, dy: number): [number, number] {
+  const { paths, terrain } = world;
+  const n = terrain.size;
+  const ahead = W.lookAhead;
+  const easeAt = (hx: number, hy: number) => {
+    const x = c.x + hx * ahead;
+    const y = c.y + hy * ahead;
+    return x < 0 || y < 0 || x >= n || y >= n ? 0 : paths.ease(Math.floor(y) * n + Math.floor(x));
+  };
+  let best = 1 + W.pull * easeAt(dx, dy);
+  let hx = dx;
+  let hy = dy;
+  for (const [cos, sin] of TURNS) {
+    const tx = dx * cos - dy * sin;
+    const ty = dx * sin + dy * cos;
+    const score = cos + W.pull * easeAt(tx, ty);
+    if (score <= best) continue;
+    best = score;
+    hx = tx;
+    hy = ty;
+  }
+  return [hx, hy];
+}
+
 /** False when something blocks the way. */
 function walk(world: World, c: Creature, tx: number, ty: number, pace: number): boolean {
   const { terrain } = world;
@@ -480,10 +510,15 @@ function walk(world: World, c: Creature, tx: number, ty: number, pace: number): 
   if (d < 1e-6) return true;
   const g = growth(c);
   let speed = c.speed * pace * (0.6 + 0.4 * g);
-  if (terrain.biome[Math.floor(c.y) * terrain.size + Math.floor(c.x)] === Biome.Mountain) speed *= C.mountainSlowdown;
-  const step = Math.min(speed, d);
+  const from = Math.floor(c.y) * terrain.size + Math.floor(c.x);
+  if (terrain.biome[from] === Biome.Mountain) speed *= C.mountainSlowdown;
   c.hx = dx / d;
   c.hy = dy / d;
+  if (c.tribe && pace === 1) {
+    speed *= 1 + W.faster * world.paths.ease(from);
+    if (d > W.straight) [c.hx, c.hy] = followTrail(world, c, c.hx, c.hy);
+  }
+  const step = Math.min(speed, d);
   const x = c.x + c.hx * step;
   const y = c.y + c.hy * step;
   if (terrain.isLand(x, y)) {
@@ -498,6 +533,11 @@ function walk(world: World, c: Creature, tx: number, ty: number, pace: number): 
     c.hx = -c.hx;
     c.hy = -c.hy;
     return false;
+  }
+  if (c.tribe) {
+    const to = Math.floor(c.y) * terrain.size + Math.floor(c.x);
+    // Picking berries here and there leaves no trail, going somewhere does.
+    if (to !== from && d > W.straight) world.paths.tread(to);
   }
   // Running costs more than walking the same distance.
   c.energy -= C.moveCost * c.mass * g * g * step * pace * (0.5 + c.speed * 12);

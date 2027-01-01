@@ -51,6 +51,7 @@ export class Game {
     look: (id) => this.lookAs(id),
     goTo: (x, y) => this.renderer.camera.flyTo(x, y, Math.max(14, this.renderer.camera.scale)),
     person: (id) => this.select(id, true),
+    place: (id) => (this.renderer.selectedPlace = id),
   });
   private readonly god: GodPanel;
   private readonly saves: SavesPanel;
@@ -228,7 +229,13 @@ export class Game {
       this.moveBrush(x, y);
       return;
     }
-    this.select(this.renderer.pick(x, y)?.id ?? 0, false);
+    const who = this.renderer.pick(x, y);
+    const place = who ? 0 : this.renderer.pickPlace(x, y);
+    this.select(who?.id ?? 0, false);
+    if (!place) return;
+    this.tribes.choosePlace(place);
+    this.side.classList.remove('closed');
+    this.openTab('tribes', false);
   }
 
   private moveBrush(x: number, y: number): void {
@@ -309,6 +316,7 @@ export class Game {
 
   private afterWorldChange(): void {
     this.select(0, false);
+    this.tribes.setWorld(this.world);
     this.debt = 0;
     this.lastSave = performance.now();
     this.saves.setSeed(this.world.seed);

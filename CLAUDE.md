@@ -60,10 +60,20 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
   - `diplomacy.ts`: trust between tribes that have met and the agreements it allows. Talks raise it, taking things on the
     land of others in front of them lowers it. Passage and help are promised by word and live as long as the two who
     promised; friendship and alliance are signed, which takes signs (coal on stone) on both sides, and run for a term
+  - `settlements.ts`: houses that stand close together get a name; `survey` finds them anew four times a year. Nobody founds
+    one. It belongs to the tribe most of its inhabitants are from, whoever built the houses
+  - `paths.ts`: how worn every tile is and which are paved. Only purposeful walks (`tread` in `behaviour.ts`) wear the ground,
+    otherwise grazing around a village turns it into one bare patch. Walkers lean towards worn tiles, and this makes the roads:
+    never compute a route or lay a road between two places
+  - `trade.ts`: two people who talk swap when each prefers the bag they would have afterwards. Worth is personal (`worthOf`):
+    what one can do with a thing, how many one has, how hungry one is. There are no prices and none may be added.
+    A deal with a stranger is remembered; who needs such a thing and cannot make it goes there again (`Job.trip`).
+    Hunger breaks a trip off, and `Mind.pending` keeps it until they have eaten
   - `serialize.ts`: full state; a loaded world must continue identically (tested).
     A new field in `CreatureState` is saved automatically, new world state must be added by hand
 - `src/render`: map layers, creatures, camera. `mapLayer.ts` caches chunks and repaints only changed ones,
-  `borders.ts` draws territories and agreements, `houses.ts` the houses. Below `AFAR` pixels per tile everything is a sign
+  `borders.ts` draws territories and agreements, `houses.ts` the houses, `roads.ts` trails and roads (part of the cached chunks),
+  `places.ts` the names of settlements. Below `AFAR` pixels per tile everything is a sign
   drawn by `afar.ts`: one path per colour, never one call per creature. Whatever is new on the map needs such a sign too.
   Everything on screen goes through the eyes of `Renderer.viewedTribe`
 - `src/ui`: panels, charts, god mode. `words.ts` puts things, facts and jobs into Russian
