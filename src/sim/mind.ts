@@ -1,7 +1,7 @@
 import { CONFIG } from '../config.ts';
 import type { Creature } from './creature.ts';
 import { Trait } from './genome.ts';
-import { parley, type PactId } from './diplomacy.ts';
+import { opennessTo, parley, type PactId } from './diplomacy.ts';
 import type { Sign } from './events.ts';
 import { meet, tellOf } from './society.ts';
 import { barter, recall } from './trade.ts';
@@ -37,6 +37,17 @@ export interface Trip {
   deal: Deal | null;
   /** Where to return to afterwards; null on the way back. */
   back: { x: number; y: number } | null;
+  raid?: Raid;
+}
+
+/** A raid: people gather at a place, set out together at tick `start` and go for the enemy at (x, y). */
+export interface Raid {
+  tribe: number;
+  x: number;
+  y: number;
+  start: number;
+  /** Stands still until those who have fallen behind come up. */
+  halt: boolean;
 }
 
 /** Strangers at a place have taken one thing for another before, and may again. */
@@ -74,11 +85,14 @@ export interface Mind {
   warm: boolean;
   /** Quarters of a year spent away from the rest of the tribe; time at home makes up for it. */
   away: number;
+  /** Enemies killed. */
+  slain: number;
 }
 
 /** What happens to knowledge, to tribes and to kinds of animals. */
 export type EventKind = 'found' | 'heard' | 'lost' | 'split' | 'joined' | 'met' | 'gone' | 'pact' | 'broken' | 'lapsed' |
-  'settled' | 'merged' | 'deserted' | 'trade' | 'extinct';
+  'settled' | 'merged' | 'deserted' | 'trade' | 'extinct' |
+  'feud' | 'raid' | 'peace';
 
 /** A line of the chronicle. `trial` means something only for the first three kinds. */
 export interface Entry {
@@ -98,6 +112,9 @@ export interface Entry {
   /** The settlement it happened to, and the one it became part of. */
   place?: number;
   into?: number;
+  /** People killed and houses destroyed in a raid or in a whole enmity. */
+  dead?: number;
+  burnt?: number;
   /** The species that is no more. */
   species?: number;
   /** Where it happened, in tiles; missing when nobody can tell. */
@@ -110,12 +127,12 @@ export interface Entry {
 }
 
 export function newMind(): Mind {
-  return { bag: [], lore: {}, ways: undefined, places: {}, deals: [], job: null, pending: null, rest: 0, warm: false, away: 0 };
+  return { bag: [], lore: {}, ways: undefined, places: {}, deals: [], job: null, pending: null, rest: 0, warm: false, away: 0, slain: 0 };
 }
 
 export function copyMind(m: Mind): Mind {
   return {
-    bag: [...m.bag], lore: { ...m.lore }, ways: undefined, places: { ...m.places }, rest: m.rest, warm: m.warm, away: m.away ?? 0,
+    bag: [...m.bag], lore: { ...m.lore }, ways: undefined, places: { ...m.places }, rest: m.rest, warm: m.warm, away: m.away ?? 0, slain: m.slain ?? 0,
     deals: (m.deals ?? []).map((d) => ({ ...d })),
     job: m.job && copyJob(m.job), pending: m.pending ? copyJob(m.pending) : null,
   };
@@ -123,7 +140,7 @@ export function copyMind(m: Mind): Mind {
 
 function copyJob(job: Job): Job {
   const { take, trip } = job;
-  return { ...job, take: take && { ...take }, trip: trip && { deal: trip.deal && { ...trip.deal }, back: trip.back && { ...trip.back } } };
+  return { ...job, take: take && { ...take }, trip: trip && { ...trip, ...(trip.raid && { raid: { ...trip.raid } }), deal: trip.deal && { ...trip.deal }, back: trip.back && { ...trip.back } } };
 }
 
 /** What a person expects from a trial: undefined if they have no idea. */
@@ -190,7 +207,7 @@ export function witness(world: World, c: Creature, key: number, knows: boolean):
 
 /** A person tells a neighbour one thing they know, and they swap things if it suits both. Sociable people talk more. */
 export function teach(world: World, c: Creature, pupil: Creature): void {
-  const openness = pupil.tribe === c.tribe ? 1 : CONFIG.diplomacy.openness[world.relations.pact(c.tribe, pupil.tribe)]!;
+  const openness = pupil.tribe === c.tribe ? 1 : opennessTo(world.relations.of(c.tribe, pupil.tribe));
   const chance = P.teachChance * 2 * c.genome[Trait.Social]! * openness;
   if (world.rng.next() >= chance) return;
   const known = waysOf(world, c.mind!);

@@ -5,6 +5,7 @@ import { TRAIT_COUNT, Trait, geneticDistance } from './genome.ts';
 import { Biome } from './terrain.ts';
 import { teach } from './mind.ts';
 import { Pact, trespass } from './diplomacy.ts';
+import { Stance, march, noteRaid, raidOf, retreat, slay, stanceTo } from './feud.ts';
 import { roomAround } from './houses.ts';
 import { Mat, materialOf } from './things.ts';
 import { cutPiece, diggingOf, doWork, findWork, forage, giveUp, isGone, isSpare, shelterInSight, weaponOf, wearWeapon } from './work.ts';
@@ -26,9 +27,9 @@ export function canMate(c: Creature): boolean {
   return fitToMate(c) && c.rivals <= (c.tribe ? P.crowd : C.rivals);
 }
 
-/** People of any tribes may have children together, animals only when closely related. */
-function compatible(a: Creature, b: Creature): boolean {
-  if (a.tribe || b.tribe) return a.tribe > 0 && b.tribe > 0;
+/** People of any tribes may have children together unless they are enemies, animals only when closely related. */
+function compatible(world: World, a: Creature, b: Creature): boolean {
+  if (a.tribe || b.tribe) return a.tribe > 0 && b.tribe > 0 && (a.tribe === b.tribe || !world.relations.of(a.tribe, b.tribe)?.feud);
   return geneticDistance(a.genome, b.genome) < CONFIG.genetics.matingDistance;
 }
 
@@ -79,9 +80,12 @@ export function think(world: World, c: Creature): void {
   const sight2 = vision * vision;
   /** Who stands among trees is not seen from farther than this. */
   const hidden = vision * C.forestCover;
-  /** The tribe asked about last, and whether it has promised to stand by: neighbours come in groups. */
+  /** The tribe asked about last, whether it has promised to stand by and whether it is an enemy: neighbours come in groups. */
   let asked = 0;
   let helps = false;
+  let hostile = false;
+  let foe: Creature | null = null;
+  let foeD = Infinity;
 
   const count = grid.within(myX, myY, vision, around);
   for (let k = 0; k < count; k++) {
@@ -104,9 +108,16 @@ export function think(world: World, c: Creature): void {
       } else if (c.tribe) {
         if (o.tribe !== asked) {
           asked = o.tribe;
-          helps = world.relations.pact(c.tribe, asked) >= Pact.Help;
+          const r = world.relations.of(c.tribe, asked);
+          helps = (r?.pact ?? Pact.None) >= Pact.Help;
+          hostile = !!r?.feud;
         }
         if (helps) helpers++;
+        // Children are left out of it.
+        else if (hostile && d < foeD && o.age >= o.maturity) {
+          foe = o;
+          foeD = d;
+        }
       }
     } else {
       const other = o.size * growth(o);
@@ -121,12 +132,29 @@ export function think(world: World, c: Creature): void {
         preyLooks = looks;
       }
     }
-    if (ready && d < mateD && canMate(o) && compatible(c, o)) {
+    if (ready && d < mateD && canMate(o) && compatible(world, c, o)) {
       mate = o;
       mateD = d;
     }
   }
   c.kin = kin + helpers;
+  if (raidOf(c)) march(world, c, around, count);
+  if (foe && c.age >= c.maturity) {
+    const stance = stanceTo(world, c, foe, foeD, around, count);
+    if (stance === Stance.Fight) {
+      noteRaid(world, c);
+      c.action = Action.Hunt;
+      c.targetId = (foe as Creature).id;
+      return;
+    }
+    if (stance === Stance.Avoid) {
+      if (raidOf(c)) retreat(world, c);
+      if (foeD < threatD) {
+        threat = foe;
+        threatD = foeD;
+      }
+    }
+  }
   const callRange = C.callRange * (1 + C.howl * c.meatSkill);
   if (ready && !mate) {
     const heard = grid.within(myX, myY, callRange, around);
@@ -136,7 +164,7 @@ export function think(world: World, c: Creature): void {
       const dy = o.y - myY;
       const d = Math.sqrt(dx * dx + dy * dy);
       // Distance first: it is the cheapest question and turns most of them down.
-      if (d >= callRange || d >= mateD || o === c || !o.alive || !canMate(o) || !compatible(c, o)) continue;
+      if (d >= callRange || d >= mateD || o === c || !o.alive || !canMate(o) || !compatible(world, c, o)) continue;
       mate = o;
       mateD = d;
     }
@@ -150,7 +178,7 @@ export function think(world: World, c: Creature): void {
       const dx = k.x - myX;
       const dy = k.y - myY;
       const d2 = dx * dx + dy * dy;
-      if (d2 >= sight2 || k.meat <= 0) return;
+      if (d2 >= sight2 || k.meat <= 0 || (k.human && c.tribe)) return;
       const d = Math.sqrt(d2);
       if (d < carcassD && clearPath(world, c, k.x, k.y)) {
         carcassId = k.id;
@@ -347,7 +375,10 @@ function wander(world: World, c: Creature, reach: number): void {
     if (known) {
       if (!known[Math.floor(y) * terrain.size + Math.floor(x)]) score += c.genome[Trait.Curiosity]! * 2;
       const owner = land.ownerAt(x, y);
-      if (owner && owner !== c.tribe && !world.relations.pact(owner, c.tribe)) score -= P.respect;
+      if (owner && owner !== c.tribe) {
+        const r = world.relations.of(owner, c.tribe);
+        if (!r?.pact) score -= r?.feud ? P.respect * 3 : P.respect;
+      }
       score += W.pull * world.paths.ease(Math.floor(y) * terrain.size + Math.floor(x));
     }
     if (score > best) {
@@ -365,7 +396,11 @@ export function act(world: World, c: Creature): void {
   const body = c.size * growth(c);
 
   if (c.mind?.job && c.action === (c.mind.job.food ? Action.Graze : Action.Explore)) {
-    const { x, y } = c.mind.job;
+    const { x, y, trip } = c.mind.job;
+    if (trip?.raid?.halt && world.tick < c.mind.job.until) {
+      c.hasTarget = false;
+      return;
+    }
     if (distance(c, x, y) < 0.8) {
       c.hasTarget = false;
       doWork(world, c);
@@ -455,19 +490,22 @@ function attack(world: World, c: Creature, body: number): void {
   const prey = world.byId.get(c.targetId);
   if (!prey?.alive) return;
   const preyBody = prey.size * growth(prey);
+  const foe = c.tribe > 0 && prey.tribe > 0;
   if (distance(c, prey.x, prey.y) > 0.35 + 0.3 * (body + preyBody)) {
-    walk(world, c, prey.x, prey.y, C.chase);
+    walk(world, c, prey.x, prey.y, foe ? CONFIG.feud.pursuit : C.chase);
     return;
   }
   const force = C.attack * body * (0.3 + 0.7 * c.genome[Trait.Diet]!);
   const weapon = weaponOf(c);
   const help = 1 + (prey.tribe ? P.defence : C.herdProtection) * prey.kin + P.weaponGuard * weaponOf(prey);
   prey.health -= (force * (1 + P.weaponBlow * weapon)) / (preyBody * preyBody) / help;
-  c.health -= (C.attack * 0.25 * preyBody) / (body * body) / (1 + P.weaponGuard * weapon);
+  // Prey struggles. An enemy strikes back on their own account.
+  if (!foe) c.health -= (C.attack * 0.25 * preyBody) / (body * body) / (1 + P.weaponGuard * weapon);
   if (prey.health <= 0) {
-    world.kill(prey, 'hunted');
-    c.kills++;
-    if (c.tribe) trespass(world, c, prey.x, prey.y, Pact.Friendship);
+    world.kill(prey, foe ? 'feud' : 'hunted');
+    if (foe) slay(world, c, prey);
+    else c.kills++;
+    if (c.tribe && !foe) trespass(world, c, prey.x, prey.y, Pact.Friendship);
     if (weapon) wearWeapon(world, c);
     c.targetId = 0;
   }

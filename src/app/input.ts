@@ -60,6 +60,8 @@ export function attachInput(canvas: HTMLCanvasElement, camera: Camera, handlers:
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
+  // Browsers follow a touch up with a click, which would land on a button of the panel the tap has just opened.
+  canvas.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
 
   canvas.addEventListener(
     'wheel',

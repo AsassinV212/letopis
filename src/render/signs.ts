@@ -25,12 +25,16 @@ export const SIGNS: Record<Mark, string> = {
   alliance: 'M9 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM15 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9z',
   forgotten: 'M7 4h10M7 20h10M8 4c0 5.5 8 6 8 16M16 4c0 5.5-8 6-8 16',
   extinct: 'M6 11a6 6 0 0 1 12 0c0 2-.8 3.3-2 4v3.5H8V15c-1.2-.7-2-2-2-4zM9.5 11v1M14.5 11v1M12 18.5V16',
+  raid: 'M5 4l11 11M19 4 8 15M13.5 17.5l4-4M6.5 13.5l4 4M16.5 16l3 3.5M7.5 16l-3 3.5',
+  feud: 'M5 4l11 11M19 4 8 15M13.5 17.5l4-4M6.5 13.5l4 4M16.5 16l3 3.5M7.5 16l-3 3.5',
+  burnt: 'M3.5 20h17M5.5 20v-5l3-2M18.5 20v-5l-2.5-2M12 20c-2.5 0-4-1.7-4-4 0-2 1.5-3 2-5 1.2.8 1.7 1.6 1.8 2.6C13 12 13.2 9 12.5 6c2.5 2 3.8 5 3.8 8.5 0 3.3-1.6 5.5-4.3 5.5z',
+  peace: 'M12 21V9M12 15C7.5 15 4.5 12 4.5 7.5 9 7.5 12 10.5 12 15zM12 11c0-4.5 3-7.5 7.5-7.5C19.5 8 16.5 11 12 11zM8 21h8',
   gone: 'M7 20v-9a5 5 0 0 1 10 0v9M4.5 20h15M10 11h4M10 14h4',
 };
 
 const PATHS = new Map<Mark, Path2D>();
 
-function pathOf(mark: Mark): Path2D {
+export function pathOf(mark: Mark): Path2D {
   let path = PATHS.get(mark);
   if (!path) PATHS.set(mark, (path = new Path2D(SIGNS[mark])));
   return path;
@@ -38,8 +42,8 @@ function pathOf(mark: Mark): Path2D {
 
 /** So many of the signs that come again and again are on the map, the latest; what happened for the first time stays for good. */
 const RECENT = 24;
-const REPEATED: ReadonlySet<Mark> = new Set<Mark>(['forgotten', 'extinct', 'gone']);
-/** The latest events wear a ring for so many years. */
+const REPEATED: ReadonlySet<Mark> = new Set<Mark>(['forgotten', 'extinct', 'gone', 'feud', 'burnt', 'peace']);
+/** The latest events wear a red ring for so many years, an enmity as long as it lasts. */
 const FRESH_YEARS = 2;
 /** Free space around the edge of the map, in pixels: the time and the icons float there. */
 const EDGE = 76;
@@ -53,7 +57,7 @@ export class Marks {
   private readonly drawn: { entry: Entry; x: number; y: number; r: number }[] = [];
 
   /** `seen` tells whether the place is on the map of whoever looks. */
-  draw(ctx: CanvasRenderingContext2D, camera: Camera, chronicle: readonly Entry[], tick: number, shown: boolean, seen: (e: Placed) => boolean): void {
+  draw(ctx: CanvasRenderingContext2D, camera: Camera, chronicle: readonly Entry[], tick: number, shown: boolean, seen: (e: Placed) => boolean, lasts: (e: Entry) => boolean): void {
     this.drawn.length = 0;
     const { chosen } = this;
     const list = shown ? this.pick(chronicle.filter((e): e is Placed => !!e.sign && e !== chosen && e.x !== undefined && seen(e as Placed))) : [];
@@ -64,7 +68,7 @@ export class Marks {
       const spot = this.free(camera.toScreenX(e.x), camera.toScreenY(e.y), r);
       if (!spot || spot.x < -r || spot.y < -r || spot.x > camera.width + r || spot.y > camera.height + r * 2) continue;
       this.drawn.push({ entry: e, ...spot, r });
-      pin(ctx, camera.toScreenX(e.x), camera.toScreenY(e.y), spot.x, spot.y, r, e.sign!, tick - e.tick < FRESH_YEARS * CONFIG.time.ticksPerYear);
+      pin(ctx, camera.toScreenX(e.x), camera.toScreenY(e.y), spot.x, spot.y, r, e.sign!, tick - e.tick < FRESH_YEARS * CONFIG.time.ticksPerYear || lasts(e));
     }
     if (chosen?.x !== undefined) this.drawChosen(ctx, camera, chosen as Placed, r * 1.3);
     ctx.restore();

@@ -28,6 +28,13 @@ export interface Relation {
   swaps: number;
   /** Goods lately: thing -> how many more of them went from `a` to `b` than back. */
   flow: Record<number, number>;
+  /** Tick since when they are enemies, 0 if they are not. */
+  feud: number;
+  /** People of `a` and of `b` killed by the other side in this enmity. */
+  dead: [number, number];
+  /** Tick when the last raid set out, 0 if none has, and until when nobody starts an enmity again. */
+  raid: number;
+  truce: number;
 }
 
 export function isSigned(pact: PactId): boolean {
@@ -48,8 +55,23 @@ export class Relations {
     return this.all.get(keyOf(a, b))?.pact ?? Pact.None;
   }
 
+  /** Enemies of a tribe, and those in alliance with it. */
+  foesOf(tribe: number): [number, Relation][] {
+    return this.those(tribe, (r) => r.feud > 0);
+  }
+
+  friendsOf(tribe: number): [number, Relation][] {
+    return this.those(tribe, (r) => r.pact === Pact.Alliance);
+  }
+
+  private those(tribe: number, fits: (r: Relation) => boolean): [number, Relation][] {
+    const list: [number, Relation][] = [];
+    for (const r of this.all.values()) if ((r.a === tribe || r.b === tribe) && fits(r)) list.push([r.a === tribe ? r.b : r.a, r]);
+    return list;
+  }
+
   start(a: number, b: number, trust: number, tick: number): void {
-    this.all.set(keyOf(a, b), { a: Math.min(a, b), b: Math.max(a, b), trust, pact: Pact.None, speakers: [0, 0], since: tick, until: 0, swaps: 0, flow: {} });
+    this.all.set(keyOf(a, b), { a: Math.min(a, b), b: Math.max(a, b), trust, pact: Pact.None, speakers: [0, 0], since: tick, until: 0, swaps: 0, flow: {}, feud: 0, dead: [0, 0], raid: 0, truce: 0 });
   }
 
   /** A tribe is no more. */
@@ -62,8 +84,18 @@ function change(r: Relation, by: number): void {
   r.trust = Math.min(100, Math.max(-100, r.trust + by));
 }
 
+export function resent(r: Relation, by: number): void {
+  change(r, -by);
+}
+
 function canSign(world: World, c: Creature): boolean {
   return waysOf(world, c.mind!).some((w) => w.gives === Result.Sign);
+}
+
+/** How freely people of two tribes talk; 1 is as among their own. Those in a grudge have little to say to each other, enemies nothing. */
+export function opennessTo(r: Relation | undefined): number {
+  if (r?.feud) return 0;
+  return D.openness[r?.pact ?? Pact.None]! * Math.min(1, 1 + (r?.trust ?? 0) / 100);
 }
 
 /** Two strangers have talked: they trust each other a little more and may come to terms for their tribes. */

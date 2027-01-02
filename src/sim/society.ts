@@ -52,11 +52,11 @@ function mainBand(bands: Creature[][], home: Tribe['home']): Creature[] {
   return best;
 }
 
-/** The tribe most of the strangers around belong to, when they outnumber the band. */
-function hosts(people: Creature[], band: Creature[]): number {
+/** The tribe most of the strangers around belong to, when they outnumber the band. Nobody goes over to an enemy. */
+function hosts(world: World, people: Creature[], band: Creature[]): number {
   const counts = new Map<number, number>();
   for (const o of people) {
-    if (o.tribe !== band[0]!.tribe && band.some((c) => near(c, o))) counts.set(o.tribe, (counts.get(o.tribe) ?? 0) + 1);
+    if (o.tribe !== band[0]!.tribe && !world.relations.of(o.tribe, band[0]!.tribe)?.feud && band.some((c) => near(c, o))) counts.set(o.tribe, (counts.get(o.tribe) ?? 0) + 1);
   }
   let best = 0;
   for (const [tribe, count] of counts) if (count > band.length && count > (counts.get(best) ?? 0)) best = tribe;
@@ -88,7 +88,7 @@ export function regroup(world: World): void {
 
 function settleBand(world: World, tribe: Tribe, band: Creature[], main: boolean, people: Creature[]): void {
   const few = band.length < P.fewest;
-  const host = few ? hosts(people, band) : 0;
+  const host = few ? hosts(world, people, band) : 0;
   let apart = 0;
   for (const c of band) {
     const m = c.mind!;

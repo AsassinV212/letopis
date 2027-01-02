@@ -1,13 +1,14 @@
+import { CONFIG } from '../config.ts';
 import { Pact, isSigned } from './diplomacy.ts';
 import type { Entry } from './mind.ts';
 import { Form, Mat, Result, formOf, materialOf, thing, trialOf } from './things.ts';
 import type { World } from './world.ts';
 
 /** What the island sees for the first time is great only once. */
-const FIRSTS = ['fire', 'cooking', 'spear', 'coal', 'iron', 'house', 'writing', 'road', 'settled', 'trade', 'word', 'treaty', 'alliance'] as const;
+const FIRSTS = ['fire', 'cooking', 'spear', 'coal', 'iron', 'house', 'writing', 'road', 'settled', 'trade', 'word', 'treaty', 'alliance', 'raid'] as const;
 
 /** The sign a great event is marked with on the map. */
-export type Sign = (typeof FIRSTS)[number] | 'forgotten' | 'extinct' | 'gone';
+export type Sign = (typeof FIRSTS)[number] | 'forgotten' | 'extinct' | 'gone' | 'feud' | 'burnt' | 'peace';
 
 /** The craft a piece of knowledge belongs to, if it is one that changes life. */
 export function craftOf(world: World, key: number): Sign | undefined {
@@ -21,6 +22,8 @@ export function craftOf(world: World, key: number): Sign | undefined {
   if (result < 0) return undefined;
   return formOf(result) === Form.Hafted ? 'spear' : formOf(result) === Form.Cooked ? 'cooking' : undefined;
 }
+
+const H = CONFIG.history;
 
 function isKnown(world: World, craft: Sign): boolean {
   for (const t of world.tribes.values()) {
@@ -42,8 +45,15 @@ function candidate(world: World, e: Entry): Sign | undefined {
     case 'settled':
     case 'trade':
     case 'gone':
+    case 'raid':
     case 'extinct':
       return e.kind;
+    case 'feud': {
+      const isSmall = [e.tribe, e.other!].some((id) => world.tribes.get(id)!.count < H.greatTribe);
+      return isSmall && world.chronicle.some((o) => o.sign === 'feud') ? undefined : 'feud';
+    }
+    case 'peace':
+      return e.dead! >= H.greatLoss ? 'peace' : undefined;
     default:
       return undefined;
   }

@@ -147,6 +147,7 @@ summary { min-height: 28px; cursor: pointer; color: var(--muted); }
 .ties { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .ties button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; width: 100%; text-align: left; }
 .ties button > :nth-child(n + 3) { grid-column: 1 / -1; font-size: 13px; }
+.ties .hostile { color: #e58a76; }
 
 .mind { display: grid; gap: 8px; }
 .mind[hidden] { display: none; }

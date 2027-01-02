@@ -5,7 +5,7 @@ import { personName, type Tribe } from '../sim/tribes.ts';
 import type { World } from '../sim/world.ts';
 import { button, el, setText } from './dom.ts';
 import { signIcon } from './icons.ts';
-import { GREAT, dealText, factText, from, objectName, withThem } from './words.ts';
+import { GREAT, against, dealText, factText, from, lossText, objectName, withThem } from './words.ts';
 
 const SHOWN = 60;
 const HOW: Partial<Record<Entry['kind'], string>> = { found: 'Открытие', heard: 'Узнали от соседей', lost: 'Утрачено' };
@@ -24,6 +24,8 @@ export class ChronicleList {
   private readonly entries = el('ol', { className: 'entries' });
   private readonly actions: ChronicleActions;
   private readonly lines = new WeakMap<Entry, HTMLElement>();
+  /** Raids in the list: their cost is not known at once. */
+  private raids: [Entry, HTMLElement][] = [];
   private newest: Entry | null = null;
   private subject = '';
 
@@ -44,10 +46,14 @@ export class ChronicleList {
     if (this.subject !== subject) this.newest = null;
     this.subject = subject;
     const last = this.newest ? chronicle.lastIndexOf(this.newest) : -1;
-    if (last < 0) this.entries.replaceChildren();
+    if (last < 0) {
+      this.entries.replaceChildren();
+      this.raids = [];
+    }
     for (const e of chronicle.slice(last + 1).filter(mine).slice(-SHOWN)) this.entries.prepend(this.line(world, e));
     while (this.entries.childElementCount > SHOWN) this.entries.lastElementChild!.remove();
     for (const b of this.entries.querySelectorAll<HTMLButtonElement>('button[data-id]')) if (!world.byId.has(Number(b.dataset.id))) b.remove();
+    for (const [e, text] of this.raids) setText(text, textOf(world, e));
     this.newest = chronicle.at(-1) ?? null;
     this.empty.hidden = this.entries.childElementCount > 0;
   }
@@ -73,7 +79,9 @@ export class ChronicleList {
       where.title = where.ariaLabel = 'Показать на карте';
       where.append(signIcon(e.sign ?? 'plain'));
     }
-    const item = el('li', { className: e.kind }, where, head, el('span', {}, textOf(world, e)));
+    const text = el('span', {}, textOf(world, e));
+    if (e.kind === 'raid') this.raids.push([e, text]);
+    const item = el('li', { className: e.kind }, where, head, text);
     this.lines.set(e, item);
     if (how && e.person && world.byId.has(e.person)) {
       const name = el('button', { type: 'button', className: 'link', onclick: () => this.actions.person(e.person) }, personName(e.person, world.seed));
@@ -125,6 +133,7 @@ export class ChroniclePanel {
 function textOf(world: World, e: Entry): string {
   const one = world.tribes.get(e.tribe)?.name ?? '';
   const other = world.tribes.get(e.other ?? 0)?.name ?? '';
+  if (e.kind === 'raid') return `${one} напали ${against(other)}${e.place ? `, поселение ${world.settlements[e.place - 1]!.name}` : ''}${lossText(e.dead ?? 0, e.burnt)}`;
   if (e.goods) return swapText(one, other, e.goods);
   if (e.place) return placeText(world, e);
   if (e.pact) return dealText(e.kind, e.pact, one, other);
@@ -135,6 +144,10 @@ function textOf(world: World, e: Entry): string {
       return `${one} влились в племя ${other}`;
     case 'met':
       return `${one} встретились ${withThem(other)}`;
+    case 'feud':
+      return `${one} и ${other} стали врагами`;
+    case 'peace':
+      return `${one} и ${other} помирились${e.dead ? `. За время вражды${lossText(e.dead).slice(1)}` : ''}`;
     case 'gone':
       return `${one}: умер последний человек племени`;
     case 'extinct':

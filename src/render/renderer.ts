@@ -16,6 +16,7 @@ import { drawHouse } from './houses.ts';
 import { Parchment } from './parchment.ts';
 import { drawPlaces, type Label } from './places.ts';
 import { Marks } from './signs.ts';
+import { drawWar } from './war.ts';
 import { drawGlow, drawHearth, drawThing } from './things.ts';
 
 const SKETCH_FROM = 20;
@@ -174,6 +175,7 @@ export class Renderer {
     this.drawFires();
     if (this.shown.treaties) this.borders.drawTies(ctx, camera, this.viewer);
     this.drawPlaces(this.shown.names ? this.borders.drawNames(ctx, camera) : []);
+    if (this.shown.war) drawWar(ctx, camera, this.world, (o) => this.isSeen(o));
     this.drawMarks();
     this.drawNight(dt, speed);
     this.drawGlow();
@@ -363,7 +365,9 @@ export class Renderer {
   /** A tribe remembers only what it had to do with. */
   private drawMarks(): void {
     const { viewer, world } = this;
-    this.marks.draw(this.ctx, this.camera, world.chronicle, world.tick, this.shown.marks, (e) => (!viewer || e.tribe === viewer || e.other === viewer) && this.isCharted(e));
+    this.marks.draw(this.ctx, this.camera, world.chronicle, world.tick, this.shown.marks,
+      (e) => (!viewer || e.tribe === viewer || e.other === viewer) && this.isCharted(e),
+      (e) => e.kind === 'feud' && world.relations.of(e.tribe, e.other!)?.feud === e.tick);
   }
 
   private drawHouses(): void {

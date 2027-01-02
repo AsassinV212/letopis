@@ -6,6 +6,7 @@ import { Act, Form, LOG, Mat, Result, TREE, formOf, materialOf, thing, trialOf }
 import type { Settlement } from '../sim/settlements.ts';
 import { goodsOf } from '../sim/trade.ts';
 import type { World } from '../sim/world.ts';
+import { plural } from './dom.ts';
 
 const RAW: Record<number, string> = {
   [Mat.Stone]: 'камень', [Mat.Flint]: 'кремень', [Mat.Wood]: 'палка', [Mat.Bone]: 'кость', [Mat.Coal]: 'уголь',
@@ -44,6 +45,11 @@ export function from(name: string): string {
   return `от ${name.slice(0, -1)}ов`;
 }
 
+/** На Орюров. */
+export function against(name: string): string {
+  return `на ${name.slice(0, -1)}ов`;
+}
+
 /** С Орюрами. */
 export function withThem(name: string): string {
   return `с ${name.slice(0, -1)}ами`;
@@ -74,9 +80,18 @@ const STRUCK: Record<number, string> = {
 const GRUDGE = -15;
 
 /** How things stand between two tribes, empty if they merely know each other. */
-export function relationText({ pact, trust, until }: Relation): string {
+export function relationText({ pact, trust, until, feud, dead }: Relation): string {
+  const year = (tick: number) => Math.floor(tick / CONFIG.time.ticksPerYear);
+  if (feud) return `враждуют с ${year(feud)} года${lossText(dead[0] + dead[1])}`;
   if (!pact) return trust < GRUDGE ? 'в обиде друг на друга' : '';
-  return isSigned(pact) ? `${DEALS[pact]!} до ${Math.floor(until / CONFIG.time.ticksPerYear)} года` : `${DEALS[pact]!}, на словах`;
+  return isSigned(pact) ? `${DEALS[pact]!} до ${year(until)} года` : `${DEALS[pact]!}, на словах`;
+}
+
+/** What an enmity or a raid has cost, to go after what it is about. */
+export function lossText(dead: number, burnt = 0): string {
+  const killed = dead ? `${plural(dead, 'погиб', 'погибли', 'погибло')} ${dead} ${plural(dead, 'человек', 'человека', 'человек')}` : '';
+  const razed = burnt ? `${plural(burnt, 'разорён', 'разорены', 'разорено')} ${burnt} ${plural(burnt, 'дом', 'дома', 'домов')}` : '';
+  return [killed, razed].filter(Boolean).map((s) => `, ${s}`).join('');
 }
 
 /** What became of an agreement. */
@@ -91,7 +106,7 @@ export const GREAT: Record<Sign, string> = {
   fire: 'Первый огонь', cooking: 'Первая еда на огне', spear: 'Первое копьё', coal: 'Первый жаркий огонь', iron: 'Первое железо',
   house: 'Первый дом', writing: 'Первые знаки', road: 'Первая мощёная дорога', settled: 'Первое поселение', trade: 'Первый обмен',
   word: 'Первый уговор', treaty: 'Первый договор', alliance: 'Первый союз', forgotten: 'Забытое ремесло', extinct: 'Гибель вида',
-  gone: 'Конец племени',
+  gone: 'Конец племени', feud: 'Вражда', raid: 'Первый набег', burnt: 'Разорённые дома', peace: 'Мир',
 };
 
 /** What is known, in one line. */
@@ -113,6 +128,7 @@ export function factText(world: World, key: number): string {
 
 /** What a person is doing right now. */
 export function jobText({ take, act, a, b, trial, trip }: Job): string {
+  if (trip?.raid) return trip.raid.start ? 'собирается в набег' : 'идёт в набег';
   if (trip?.deal) return `идёт меняться: отдаст ${objectName(trip.deal.give)}, хочет ${objectName(trip.deal.get)}`;
   if (trip) return trip.back ? 'идёт в гости к соседям' : 'возвращается домой';
   if (take) return `идёт за находкой: ${thingName(a)}`;

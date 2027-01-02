@@ -104,7 +104,7 @@ export function saveWorld(w: World): Save {
     settlements: w.settlements.map((s) => ({ ...s })),
     paths: { wear: pack(w.paths.wear), stones: pack(w.paths.stones) },
     swaps: w.swaps,
-    relations: [...w.relations.all.values()].map((r) => ({ ...r, speakers: [...r.speakers], flow: { ...r.flow } })),
+    relations: [...w.relations.all.values()].map((r) => ({ ...r, speakers: [...r.speakers], flow: { ...r.flow }, dead: [...r.dead] })),
     picked: [...w.finds.bare],
     history: w.history.slice(),
     known: pack(w.knowledge.known),
@@ -165,7 +165,7 @@ export function loadWorld(save: Save): World {
   if (save.relations) {
     for (const r of save.relations) {
       w.relations.start(r.a, r.b, 0, 0);
-      Object.assign(w.relations.of(r.a, r.b)!, { ...r, speakers: [...r.speakers], swaps: r.swaps ?? 0, flow: { ...r.flow } });
+      Object.assign(w.relations.of(r.a, r.b)!, { ...r, speakers: [...r.speakers], swaps: r.swaps ?? 0, flow: { ...r.flow }, dead: [...(r.dead ?? [0, 0])] });
     }
   } else {
     // Acquaintances of old worlds start from scratch.

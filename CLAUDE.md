@@ -14,7 +14,9 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - People are a separate kind, never evolved from animals. Only people lift the fog, and animals are drawn
   only on charted land.
 - One island shared by everyone. Tribes differ in *knowledge* of it, not in worlds.
-- Tribes live in peace for now: they may resent each other and break agreements, nothing more. Enmity and wars come last, after all of the development works (user's decision).
+- Enmity grows out of the world: of crowding, thefts and blood, never of a timer or a die. Nobody declares war, leads a raid or signs a peace.
+- The camera does not fly to events (user's decision). The flight is written and switched off: `FLIGHTS` in `game.ts` is empty,
+  meant for something really big later; the first iron may be the first to get it. A click on a line of the chronicle only points at the place.
 - Do not write code for later stages ahead of time.
 
 ## Tech rules
@@ -61,6 +63,12 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
   - `diplomacy.ts`: trust between tribes that have met and the agreements it allows. Talks raise it, taking things on the
     land of others in front of them lowers it. Passage and help are promised by word and live as long as the two who
     promised; friendship and alliance are signed, which takes signs (coal on stone) on both sides, and run for a term
+  - `feud.ts`: enmity. People short of room blame the strangers around (`jostle`), so neighbours who talk a lot stay friends and
+    those who rarely meet end up enemies (`weigh`). Enemies do not talk, trade or marry; they fight when they come close and
+    are not clearly weaker (`stanceTo`). A raid is somebody with a weapon and a grudge calling those around: who feels like it gathers,
+    eats, marches, fights, brings down a house each and goes home (`Trip.raid`). Losses and years wear enmity down
+  - `events.ts`: which entries of the chronicle are great events (`Sign`). A first is great once per island. A new kind of entry needs
+    a place in `EventKind`, and if it is great one in `Sign`, `SIGNS` (`render/signs.ts`), `GREAT` (`ui/words.ts`) and `textOf` (`ui/chronicle.ts`)
   - `settlements.ts`: houses that stand close together get a name; `survey` finds them anew four times a year. Nobody founds
     one. It belongs to the tribe most of its inhabitants are from, whoever built the houses
   - `paths.ts`: how worn every tile is and which are paved. Only purposeful walks (`tread` in `behaviour.ts`) wear the ground,
@@ -74,7 +82,7 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
     A new field in `CreatureState` is saved automatically, new world state must be added by hand
 - `src/render`: map layers, creatures, camera. `mapLayer.ts` caches chunks and repaints only changed ones,
   `borders.ts` draws territories and agreements, `houses.ts` the houses, `roads.ts` trails and roads (part of the cached chunks),
-  `places.ts` the names of settlements. Below `AFAR` pixels per tile everything is a sign
+  `places.ts` the names of settlements, `signs.ts` the marks of great events, `war.ts` raids and fights. Below `AFAR` pixels per tile everything is a sign
   drawn by `afar.ts`: one path per colour, never one call per creature. Whatever is new on the map needs such a sign too.
   Everything on screen goes through the eyes of `Renderer.viewedTribe`.
   Colours live in `palette.ts` ("night ink") and in `:root` of `src/ui/style.css`, nowhere else unless a thing has its own.

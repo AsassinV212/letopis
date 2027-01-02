@@ -8,6 +8,7 @@ import { Trait, breed, founderGenome, randomStock, type Genome } from './genome.
 import { Grid } from './grid.ts';
 import { addSample, takeSample, type Sample } from './history.ts';
 import { Relations, intermarry, keepWord } from './diplomacy.ts';
+import { jostle, weigh } from './feud.ts';
 import { signOf } from './events.ts';
 import { Finds } from './finds.ts';
 import { burnDown, isStanding, nearestHouse, rot, type House } from './houses.ts';
@@ -28,13 +29,15 @@ const C = CONFIG.creatures;
 const P = CONFIG.people;
 const YEAR = CONFIG.time.ticksPerYear;
 
-export type DeathCause = 'hunger' | 'age' | 'hunted' | 'wounds' | 'fire' | 'poison' | 'player';
+export type DeathCause = 'hunger' | 'age' | 'hunted' | 'wounds' | 'fire' | 'poison' | 'feud' | 'player';
 
 export interface Carcass {
   id: number;
   x: number;
   y: number;
   meat: number;
+  /** Of a person: people leave it alone. */
+  human?: boolean;
 }
 
 /** A fire kept by people. */
@@ -77,7 +80,7 @@ export class World {
   readonly relations = new Relations();
   readonly byId = new Map<number, Creature>();
   readonly history: Sample[] = [];
-  readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, poison: 0, player: 0 };
+  readonly deaths: Record<DeathCause, number> = { hunger: 0, age: 0, hunted: 0, wounds: 0, fire: 0, poison: 0, feud: 0, player: 0 };
   creatures: Creature[] = [];
   carcasses: Carcass[] = [];
   tick = 0;
@@ -184,7 +187,9 @@ export class World {
     this.finds.forgetOld(this.tick);
     for (const c of this.creatures) if (c.mind) fade(c.mind);
     regroup(this);
+    jostle(this);
     keepWord(this);
+    weigh(this);
     rot(this);
     survey(this);
     this.land.fade();
@@ -232,7 +237,7 @@ export class World {
     else this.leaveSpecies(c);
     if (cause === 'player') return;
     const g = growth(c);
-    this.carcasses.push({ id: this.nextId++, x: c.x, y: c.y, meat: C.meatPerMass * c.mass * g * g + Math.max(0, c.energy) * 0.5 });
+    this.carcasses.push({ id: this.nextId++, x: c.x, y: c.y, meat: C.meatPerMass * c.mass * g * g + Math.max(0, c.energy) * 0.5, ...(c.tribe && { human: true }) });
   }
 
   /** The end of a kind that was once common enters the chronicle if people have been where its last one died. */
