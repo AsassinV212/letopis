@@ -8,6 +8,7 @@ import { Trait, breed, founderGenome, randomStock, type Genome } from './genome.
 import { Grid } from './grid.ts';
 import { addSample, takeSample, type Sample } from './history.ts';
 import { Relations, intermarry, keepWord } from './diplomacy.ts';
+import { signOf } from './events.ts';
 import { Finds } from './finds.ts';
 import { burnDown, isStanding, nearestHouse, rot, type House } from './houses.ts';
 import { Knowledge } from './knowledge.ts';
@@ -156,11 +157,22 @@ export class World {
   }
 
   note(entry: Entry): void {
-    this.chronicle.push(entry);
-    if (this.chronicle.length <= CONFIG.history.maxEntries) return;
-    // What concerned a single tribe is forgotten before the great events of the island.
-    const minor = this.chronicle.findIndex((e) => e.wide === false);
-    this.chronicle.splice(Math.max(0, minor), 1);
+    const { chronicle } = this;
+    const sign = signOf(this, entry);
+    if (sign) entry.sign = sign;
+    const at = entry.x === undefined ? this.placeOf(entry) : null;
+    if (at) Object.assign(entry, { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 });
+    chronicle.push(entry);
+    if (chronicle.length <= CONFIG.history.maxEntries) return;
+    // What concerned a single tribe is forgotten before what concerned the island, great events last.
+    let least = chronicle.findIndex((e) => e.wide === false && !e.sign);
+    if (least < 0) least = chronicle.findIndex((e) => !e.sign);
+    chronicle.splice(Math.max(0, least), 1);
+  }
+
+  /** Where an event happened: in the settlement, where the one who did it stands, or at the home of the tribe. */
+  private placeOf({ place, person, tribe }: Entry): { x: number; y: number } | null {
+    return (place && this.settlements[place - 1]) || this.byId.get(person) || this.tribes.get(tribe)?.home || null;
   }
 
   lightHearth(x: number, y: number): void {
@@ -217,10 +229,18 @@ export class World {
     this.deaths[cause]++;
     this.byId.delete(c.id);
     if (c.tribe) this.tribes.get(c.tribe)!.count--;
-    else this.species.leave(c.species, this.tick);
+    else this.leaveSpecies(c);
     if (cause === 'player') return;
     const g = growth(c);
     this.carcasses.push({ id: this.nextId++, x: c.x, y: c.y, meat: C.meatPerMass * c.mass * g * g + Math.max(0, c.energy) * 0.5 });
+  }
+
+  /** The end of a kind that was once common enters the chronicle if people have been where its last one died. */
+  private leaveSpecies({ species, x, y }: Creature): void {
+    const s = this.species.get(species);
+    this.species.leave(species, this.tick);
+    if (s.count || s.peak < CONFIG.history.commonSpecies || !this.knowledge.known[Math.floor(y) * this.terrain.size + Math.floor(x)]) return;
+    this.note({ tick: this.tick, kind: 'extinct', tribe: 0, trial: 0, person: 0, species, x: Math.floor(x) + 0.5, y: Math.floor(y) + 0.5 });
   }
 
   giveBirth(mother: Creature, father: Creature): void {

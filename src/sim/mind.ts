@@ -2,6 +2,7 @@ import { CONFIG } from '../config.ts';
 import type { Creature } from './creature.ts';
 import { Trait } from './genome.ts';
 import { parley, type PactId } from './diplomacy.ts';
+import type { Sign } from './events.ts';
 import { meet, tellOf } from './society.ts';
 import { barter, recall } from './trade.ts';
 import { Act, Result, trialKey, trialOf, type ActId, type Trial } from './things.ts';
@@ -75,14 +76,15 @@ export interface Mind {
   away: number;
 }
 
-/** What happens to knowledge, and what happens to tribes. */
+/** What happens to knowledge, to tribes and to kinds of animals. */
 export type EventKind = 'found' | 'heard' | 'lost' | 'split' | 'joined' | 'met' | 'gone' | 'pact' | 'broken' | 'lapsed' |
-  'settled' | 'merged' | 'deserted' | 'trade';
+  'settled' | 'merged' | 'deserted' | 'trade' | 'extinct';
 
 /** A line of the chronicle. `trial` means something only for the first three kinds. */
 export interface Entry {
   tick: number;
   kind: EventKind;
+  /** 0 when no tribe has to do with it. */
   tribe: number;
   trial: number;
   /** Who did it, 0 when nobody in particular. */
@@ -96,6 +98,13 @@ export interface Entry {
   /** The settlement it happened to, and the one it became part of. */
   place?: number;
   into?: number;
+  /** The species that is no more. */
+  species?: number;
+  /** Where it happened, in tiles; missing when nobody can tell. */
+  x?: number;
+  y?: number;
+  /** Only great events have one: it marks the place on the map. */
+  sign?: Sign;
   /** Nobody else on the island knew it before, or nobody knows it any more. */
   wide?: boolean;
 }
@@ -186,7 +195,7 @@ export function teach(world: World, c: Creature, pupil: Creature): void {
   if (world.rng.next() >= chance) return;
   const known = waysOf(world, c.mind!);
   if (c.tribe !== pupil.tribe) {
-    describe(world, world.tribes.get(c.tribe)!, world.tribes.get(pupil.tribe)!);
+    describe(world, world.tribes.get(c.tribe)!, world.tribes.get(pupil.tribe)!, c.id);
     parley(world, c, pupil);
   }
   barter(world, c, pupil);
@@ -198,8 +207,8 @@ export function teach(world: World, c: Creature, pupil: Creature): void {
 }
 
 /** Strangers tell each other where on the island to find something, and what the land looks like there. */
-function describe(world: World, from: Tribe, to: Tribe): void {
-  meet(world, from, to);
+function describe(world: World, from: Tribe, to: Tribe, person: number): void {
+  meet(world, from, to, person);
   const materials = Object.keys(from.places).map(Number);
   if (materials.length === 0) return;
   const m = materials[world.rng.int(materials.length)]!;

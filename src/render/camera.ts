@@ -38,9 +38,18 @@ export class Camera {
 
   /** Shows the whole island in what the panels leave free. */
   fit(): void {
-    this.scale = Math.max(this.minScale, Math.min(this.width + this.offX * 2, this.height + this.offY * 2) / this.worldSize);
+    this.scale = Math.max(this.minScale, Math.min(this.freeWidth, this.freeHeight) / this.worldSize);
     this.x = this.worldSize / 2 - this.offX / this.scale;
     this.y = this.worldSize / 2 - this.offY / this.scale;
+  }
+
+  /** What the panels leave free, from the top left corner. */
+  get freeWidth(): number {
+    return this.width + this.offX * 2;
+  }
+
+  get freeHeight(): number {
+    return this.height + this.offY * 2;
   }
 
   toScreenX(x: number): number {

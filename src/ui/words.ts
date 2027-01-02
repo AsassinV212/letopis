@@ -1,5 +1,6 @@
 import { CONFIG } from '../config.ts';
 import { Pact, isSigned, type Relation } from '../sim/diplomacy.ts';
+import type { Sign } from '../sim/events.ts';
 import type { Entry, Job } from '../sim/mind.ts';
 import { Act, Form, LOG, Mat, Result, TREE, formOf, materialOf, thing, trialOf } from '../sim/things.ts';
 import type { Settlement } from '../sim/settlements.ts';
@@ -84,6 +85,14 @@ export function dealText(kind: Entry['kind'], pact: number, one: string, other: 
   if (kind === 'broken') return `${one} и ${other} охладели друг к другу, ${DEALS[pact]!} расторгнут`;
   return isSigned(pact as Relation['pact']) ? `${one} и ${other}: вышел срок, ${DEALS[pact]!} не продлён` : `${one} и ${other}: ${DEALS[pact]!} забыт, никого из давших слово нет в живых`;
 }
+
+/** Headlines of great events. */
+export const GREAT: Record<Sign, string> = {
+  fire: 'Первый огонь', cooking: 'Первая еда на огне', spear: 'Первое копьё', coal: 'Первый жаркий огонь', iron: 'Первое железо',
+  house: 'Первый дом', writing: 'Первые знаки', road: 'Первая мощёная дорога', settled: 'Первое поселение', trade: 'Первый обмен',
+  word: 'Первый уговор', treaty: 'Первый договор', alliance: 'Первый союз', forgotten: 'Забытое ремесло', extinct: 'Гибель вида',
+  gone: 'Конец племени',
+};
 
 /** What is known, in one line. */
 export function factText(world: World, key: number): string {

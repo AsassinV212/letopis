@@ -149,11 +149,11 @@ export function tellOf(world: World, from: Tribe, to: Tribe, tile: number): void
   to.map.copy(from.map, (tile % n) + 0.5, Math.floor(tile / n) + 0.5, P.hearsay);
 }
 
-/** Two tribes learn of each other. */
-export function meet(world: World, a: Tribe, b: Tribe): void {
+/** Two tribes learn of each other, from `person` if anybody in particular. */
+export function meet(world: World, a: Tribe, b: Tribe, person = 0): void {
   if (a.met.includes(b.id)) return;
   a.met.push(b.id);
   b.met.push(a.id);
   world.relations.start(a.id, b.id, 0, world.tick);
-  world.note({ tick: world.tick, kind: 'met', tribe: a.id, trial: 0, person: 0, other: b.id });
+  world.note({ tick: world.tick, kind: 'met', tribe: a.id, trial: 0, person, other: b.id });
 }

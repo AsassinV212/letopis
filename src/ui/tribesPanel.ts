@@ -2,6 +2,7 @@ import { CONFIG } from '../config.ts';
 import { cloak } from '../render/people.ts';
 import { isStanding } from '../sim/houses.ts';
 import { trialOf } from '../sim/things.ts';
+import type { Entry } from '../sim/mind.ts';
 import type { Tribe } from '../sim/tribes.ts';
 import type { World } from '../sim/world.ts';
 import { ChronicleList, chip } from './chronicle.ts';
@@ -14,6 +15,7 @@ interface Actions {
   look(tribe: number): void;
   goTo(x: number, y: number): void;
   person(id: number): void;
+  event(e: Entry): void;
   /** The settlement whose card is open, 0 for none. */
   place(id: number): void;
 }
@@ -44,7 +46,7 @@ export class TribesPanel {
 
   constructor(actions: Actions) {
     this.actions = actions;
-    this.entries = new ChronicleList(actions.person);
+    this.entries = new ChronicleList(actions);
     this.placeCard = new PlaceCard({
       goTo: actions.goTo, tribe: (id) => this.choose(id), place: (id) => this.choosePlace(id), close: () => this.choose(0),
     });

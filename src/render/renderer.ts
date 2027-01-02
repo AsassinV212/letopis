@@ -15,6 +15,7 @@ import { cloak, drawPersonFigure, drawPersonSketch } from './people.ts';
 import { drawHouse } from './houses.ts';
 import { Parchment } from './parchment.ts';
 import { drawPlaces, type Label } from './places.ts';
+import { Marks } from './signs.ts';
 import { drawGlow, drawHearth, drawThing } from './things.ts';
 
 const SKETCH_FROM = 20;
@@ -36,6 +37,7 @@ export class Renderer {
   selectedId = 0;
   /** The settlement the player has chosen. */
   selectedPlace = 0;
+  readonly marks = new Marks();
   brush: Brush | null = null;
   private shown: Layers = USUAL_LAYERS;
   private readonly ctx: CanvasRenderingContext2D;
@@ -73,6 +75,7 @@ export class Renderer {
     this.borders = new Borders(world);
     this.poses.clear();
     this.selectedId = this.selectedPlace = 0;
+    this.marks.chosen = null;
     this.camera.setWorld(world.terrain.size);
   }
 
@@ -171,6 +174,7 @@ export class Renderer {
     this.drawFires();
     if (this.shown.treaties) this.borders.drawTies(ctx, camera, this.viewer);
     this.drawPlaces(this.shown.names ? this.borders.drawNames(ctx, camera) : []);
+    this.drawMarks();
     this.drawNight(dt, speed);
     this.drawGlow();
     this.drawBrush();
@@ -354,6 +358,12 @@ export class Renderer {
 
   private drawPlaces(taken: Label[]): void {
     drawPlaces(this.ctx, this.camera, this.world.settlements.filter((s) => s.houses && (this.shown.names || s.id === this.selectedPlace) && this.isCharted(s)), this.selectedPlace, taken);
+  }
+
+  /** A tribe remembers only what it had to do with. */
+  private drawMarks(): void {
+    const { viewer, world } = this;
+    this.marks.draw(this.ctx, this.camera, world.chronicle, world.tick, this.shown.marks, (e) => (!viewer || e.tribe === viewer || e.other === viewer) && this.isCharted(e));
   }
 
   private drawHouses(): void {

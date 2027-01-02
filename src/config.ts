@@ -421,5 +421,7 @@ export const CONFIG = {
     maxSamples: 2400,
     /** Lines kept in the chronicle. */
     maxEntries: 600,
+    /** Living members a species must once have had for its end to be written down. */
+    commonSpecies: 30,
   },
 };

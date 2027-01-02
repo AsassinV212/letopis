@@ -2,6 +2,7 @@ import { CONFIG } from '../config.ts';
 import { embody, newState, type Creature, type CreatureState } from './creature.ts';
 import type { Sample } from './history.ts';
 import type { Relation } from './diplomacy.ts';
+import { signOld } from './events.ts';
 import type { House } from './houses.ts';
 import { copyMind, newMind, type Entry } from './mind.ts';
 import type { Settlement } from './settlements.ts';
@@ -174,5 +175,6 @@ export function loadWorld(save: Save): World {
   w.plants.trees.set(unpackFloats(save.trees));
   w.plants.burning.set(unpack(save.burning));
   w.plants.fires.push(...save.fires);
+  signOld(w);
   return w;
 }
