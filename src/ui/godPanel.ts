@@ -68,6 +68,16 @@ export class GodPanel {
     return this.tool === 'food' || this.tool === 'remove' ? Number(this.size.value) : this.tool === 'fire' ? 0.5 : 3;
   }
 
+  /** What a tap on the map does now, empty if nothing. */
+  get toolName(): string {
+    return TOOLS.find(([tool]) => tool === this.tool)?.[1] ?? '';
+  }
+
+  /** Puts the tool down. */
+  drop(): void {
+    this.choose(null);
+  }
+
   /** Reads the climate back, for example after a world was loaded. */
   sync(world: World): void {
     this.warmth.value = String(Math.round(world.climate.warmth * 100));

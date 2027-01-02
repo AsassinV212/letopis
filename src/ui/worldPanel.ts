@@ -113,7 +113,7 @@ export class WorldPanel {
     this.population.set(years, GROUPS.map((g) => ({ name: g.name, color: g.color, values: h.map((s) => s[g.key] ?? 0) })));
     for (const g of this.genes) {
       const values = h.map((s) => s.means[g.trait]!);
-      g.chart.set(years, [{ name: '', color: '#d9a35b', values }]);
+      g.chart.set(years, [{ name: '', color: '#e0b04c', values }]);
       setText(g.value, String(Math.round((values.at(-1) ?? 0) * 100)));
     }
 

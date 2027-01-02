@@ -7,9 +7,10 @@ import type { Knowledge } from '../sim/knowledge.ts';
 import { AFAR, drawCreaturesAfar, drawHearthsAfar, drawHousesAfar } from './afar.ts';
 import { Borders } from './borders.ts';
 import { Camera } from './camera.ts';
-import { bodyLength, drawFigure, drawSketch, type Pose } from './creatures.ts';
+import { bodyLength, drawFigure, drawSketch, isHunter, type Pose } from './creatures.ts';
+import { USUAL_LAYERS, type Layers } from './layers.ts';
 import { MapLayer } from './mapLayer.ts';
-import { BRICK, INK, PAPER } from './palette.ts';
+import { BRICK, INK, PAPER, ink } from './palette.ts';
 import { cloak, drawPersonFigure, drawPersonSketch } from './people.ts';
 import { drawHouse } from './houses.ts';
 import { Parchment } from './parchment.ts';
@@ -36,6 +37,7 @@ export class Renderer {
   /** The settlement the player has chosen. */
   selectedPlace = 0;
   brush: Brush | null = null;
+  private shown: Layers = USUAL_LAYERS;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly parchment = new Parchment();
   private readonly poses = new Map<number, Pose>();
@@ -82,17 +84,19 @@ export class Renderer {
     this.camera.resize(box.width, box.height);
   }
 
-  /** The creature under a point of the canvas, with some slack for fingers. */
+  /** The creature under a point of the canvas, with some slack for fingers. Of two as near, the person is meant. */
   pick(sx: number, sy: number): Creature | null {
     let best: Creature | null = null;
     let bestDistance = Infinity;
     for (const c of this.world.creatures) {
-      if (!this.isSeen(c)) continue;
+      if (!this.isShown(c)) continue;
       const p = this.poses.get(c.id) ?? c;
       const d = Math.hypot(this.camera.toScreenX(p.x) - sx, this.camera.toScreenY(p.y) - sy);
-      if (d < Math.max(14, bodyLength(c, this.camera.scale) * 0.8) && d < bestDistance) {
+      if (d >= Math.max(14, bodyLength(c, this.camera.scale) * 0.8)) continue;
+      const distance = c.tribe ? d : d * 1.6;
+      if (distance < bestDistance) {
         best = c;
-        bestDistance = d;
+        bestDistance = distance;
       }
     }
     return best;
@@ -102,13 +106,27 @@ export class Renderer {
     return this.viewer;
   }
 
+  get layers(): Layers {
+    return this.shown;
+  }
+
+  set layers(layers: Layers) {
+    const turned = layers.trails !== this.shown.trails;
+    this.shown = layers;
+    if (turned) this.turnMap();
+  }
+
   /** Shows the island as a tribe knows it, or with 0 as the chronicler does. */
   lookAs(tribe: number): void {
     if (tribe === this.viewer) return;
     this.viewer = tribe;
+    this.turnMap();
+    this.gatherWatchers();
+  }
+
+  private turnMap(): void {
     this.former = { map: this.map, left: TURN };
     this.map = this.makeMap(this.map);
-    this.gatherWatchers();
   }
 
   private get chart(): Knowledge {
@@ -120,6 +138,13 @@ export class Renderer {
     if (!this.isCharted(o)) return false;
     if (!this.viewer) return true;
     return this.watchers.some((w) => (w.x - o.x) ** 2 + (w.y - o.y) ** 2 <= w.vision ** 2);
+  }
+
+  /** Seen and not switched off. The chosen one always stays. */
+  private isShown(c: Creature): boolean {
+    const { animals } = this.shown;
+    if (!c.tribe && animals !== 'all' && c.id !== this.selectedId && (animals === 'none' || !isHunter(c))) return false;
+    return this.isSeen(c);
   }
 
   private gatherWatchers(): void {
@@ -135,7 +160,8 @@ export class Renderer {
     this.parchment.draw(ctx, camera);
     this.gatherWatchers();
     this.drawMap(dt, speed);
-    this.borders.draw(ctx, camera, this.viewer);
+    this.borders.update(this.viewer);
+    if (this.shown.borders) this.borders.draw(ctx, camera);
     this.drawFinds();
     this.drawNotes();
     this.drawCarcasses();
@@ -143,8 +169,8 @@ export class Renderer {
     this.drawHearths();
     this.drawCreatures(dt, speed);
     this.drawFires();
-    this.borders.drawTies(ctx, camera, this.viewer);
-    this.drawPlaces(this.borders.drawNames(ctx, camera));
+    if (this.shown.treaties) this.borders.drawTies(ctx, camera, this.viewer);
+    this.drawPlaces(this.shown.names ? this.borders.drawNames(ctx, camera) : []);
     this.drawNight(dt, speed);
     this.drawGlow();
     this.drawBrush();
@@ -153,7 +179,8 @@ export class Renderer {
   private makeMap(former?: MapLayer): MapLayer {
     const { terrain, plants, paths } = this.world;
     const { known, memory } = this.chart;
-    return new MapLayer({ terrain, known, memory, trees: plants.trees, herbs: plants.herbs, wear: paths.wear, stones: paths.stones }, former?.coast);
+    const { wear, stones } = this.shown.trails ? paths : { wear: new Float32Array(paths.wear.length), stones: new Uint8Array(paths.stones.length) };
+    return new MapLayer({ terrain, known, memory, trees: plants.trees, herbs: plants.herbs, wear, stones }, former?.coast);
   }
 
   private drawMap(dt: number, speed: number): void {
@@ -174,7 +201,7 @@ export class Renderer {
     if (camera.scale < AFAR) {
       // Nobody can tell a step from here. Up close everyone starts from where they really are.
       this.poses.clear();
-      drawCreaturesAfar(ctx, camera, this.world, (c) => this.isSeen(c));
+      drawCreaturesAfar(ctx, camera, this.world, (c) => this.isShown(c));
       this.drawSelected();
       return;
     }
@@ -185,7 +212,7 @@ export class Renderer {
     for (const c of this.world.creatures) {
       const cx = camera.toScreenX(c.x);
       const cy = camera.toScreenY(c.y);
-      if (cx < -margin || cy < -margin || cx > camera.width + margin || cy > camera.height + margin || !this.isSeen(c)) continue;
+      if (cx < -margin || cy < -margin || cx > camera.width + margin || cy > camera.height + margin || !this.isShown(c)) continue;
       let p = this.poses.get(c.id);
       if (!p || p.seen < this.frame - 1) this.poses.set(c.id, (p = this.poseOf(c)));
       p.seen = this.frame;
@@ -211,15 +238,16 @@ export class Renderer {
       const x = camera.toScreenX(pose.x);
       const y = camera.toScreenY(pose.y);
       const length = bodyLength(c, camera.scale);
-      if (c.id === this.selectedId) this.drawRing(x, y, length);
+      const chosen = c.id === this.selectedId;
+      if (chosen) this.drawRing(x, y, length);
       if (length >= SKETCH_FROM) {
         if (c.tribe) drawPersonSketch(ctx, c, this.dyeOf(c), pose, x, y, length);
-        else drawSketch(ctx, c, pose, x, y, length);
+        else drawSketch(ctx, c, pose, x, y, length, !chosen);
       } else {
         ctx.strokeStyle = INK;
-        ctx.lineWidth = length < 4 ? 0.5 : length < 8 ? 0.8 : 1.1;
+        ctx.lineWidth = length < 4 ? 0.6 : length < 7 ? 1 : 1.1;
         if (c.tribe) drawPersonFigure(ctx, c, this.dyeOf(c), x, y, length);
-        else drawFigure(ctx, c, pose, x, y, length);
+        else drawFigure(ctx, c, pose, x, y, length, !chosen);
       }
     }
   }
@@ -240,7 +268,7 @@ export class Renderer {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 0.8;
     if (c.tribe) drawPersonFigure(ctx, c, this.dyeOf(c), x, y, length);
-    else drawFigure(ctx, c, this.poseOf(c), x, y, length);
+    else drawFigure(ctx, c, this.poseOf(c), x, y, length, false);
   }
 
   private dyeOf(c: Creature): string {
@@ -295,8 +323,10 @@ export class Renderer {
       const y = camera.toScreenY(Math.floor(tile / n) + 0.5);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(234,217,181,0.85)';
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = PAPER;
       ctx.fill();
+      ctx.globalAlpha = 1;
       ctx.strokeStyle = cloak(tribe.dye);
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -323,7 +353,7 @@ export class Renderer {
   }
 
   private drawPlaces(taken: Label[]): void {
-    drawPlaces(this.ctx, this.camera, this.world.settlements.filter((s) => s.houses && this.isCharted(s)), this.selectedPlace, taken);
+    drawPlaces(this.ctx, this.camera, this.world.settlements.filter((s) => s.houses && (this.shown.names || s.id === this.selectedPlace) && this.isCharted(s)), this.selectedPlace, taken);
   }
 
   private drawHouses(): void {
@@ -390,7 +420,7 @@ export class Renderer {
       ctx.moveTo(x - r, y + r * 0.6);
       ctx.lineTo(x + r, y - r * 0.6);
     }
-    ctx.strokeStyle = 'rgba(59,38,22,0.6)';
+    ctx.strokeStyle = ink(0.6);
     ctx.lineWidth = 1.3;
     ctx.stroke();
   }
@@ -444,7 +474,7 @@ export class Renderer {
     if (!b) return;
     const { ctx, camera } = this;
     ctx.save();
-    ctx.strokeStyle = '#9c4a32';
+    ctx.strokeStyle = BRICK;
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 5]);
     ctx.beginPath();

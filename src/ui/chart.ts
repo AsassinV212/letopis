@@ -1,5 +1,9 @@
 import { el } from './dom.ts';
 
+/** `--line` and `--muted` of the style sheet. */
+const GRID = '#2f4757';
+const MUTED = '#9ab0bc';
+
 export interface Series {
   name: string;
   color: string;
@@ -63,7 +67,7 @@ export class LineChart {
     const X = (i: number) => 2 + ((this.years[i]! - from) / span) * (width - 4);
     const Y = (v: number) => bottom - (v / peak) * (bottom - top);
 
-    ctx.strokeStyle = '#4b3a2c';
+    ctx.strokeStyle = GRID;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (const part of compact ? [0, 1] : [0, 0.5, 1]) {
@@ -89,7 +93,7 @@ export class LineChart {
     }
 
     if (!compact) {
-      ctx.fillStyle = '#b5a283';
+      ctx.fillStyle = MUTED;
       ctx.font = '12px Georgia, serif';
       ctx.fillText(this.format(peak), 2, Y(peak) + 13);
       ctx.fillText(`год ${Math.floor(from)}`, 2, this.height - 4);
@@ -104,7 +108,7 @@ export class LineChart {
     const year = from + this.hover * span;
     let i = 0;
     while (i < last && this.years[i]! < year) i++;
-    ctx.strokeStyle = '#b5a283';
+    ctx.strokeStyle = MUTED;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(X(i), top);

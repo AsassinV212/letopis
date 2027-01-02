@@ -3,7 +3,7 @@ import { Biome, type Terrain } from '../sim/terrain.ts';
 import type { Camera } from './camera.ts';
 import { buildCoast, type Coast, type Segments } from './contours.ts';
 import {
-  BEACH_RGB, EARTH_RGB, FOREST_RGB, INK, MEADOW_RGB, MOUNTAIN_RGB, SEA_RGB, ink,
+  BEACH_RGB, CROWN, EARTH_RGB, FOREST_RGB, INK, MEADOW_RGB, MOUNTAIN_RGB, SEA_RGB, ink, seaInk,
 } from './palette.ts';
 import { RoadLines, roadLevel } from './roads.ts';
 
@@ -195,10 +195,16 @@ export class MapLayer {
   private paintKnownMask(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
     const { known, memory, terrain } = this.source;
     const n = terrain.size;
+    const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < n && y < n ? known[y * n + x]! : 0);
     this.stretch(ctx, cx, cy, (x, y, out) => {
-      const k = x >= 0 && y >= 0 && x < n && y < n ? known[y * n + x]! : 0;
+      const k = at(x, y);
       // Ink pales with the memory.
       out[3] = k ? 90 + 55 * (freshness(k, memory) - 1) : 0;
+      if (!k || terrain.biome[y * n + x] !== Biome.Water) return;
+      // Open water runs out into the paper instead of breaking off.
+      let round = 0;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (at(x + dx, y + dy)) round++;
+      out[3] *= Math.max(0, (round - 7) / 18);
     });
   }
 
@@ -219,7 +225,7 @@ export class MapLayer {
         rgb = SEA_RGB;
         const d = this.seaDistance(x, y);
         const edge = Math.min(x, y, n - 1 - x, n - 1 - y);
-        alpha = (0.42 * Math.max(0, 1 - d / 5) + 0.16 * Math.max(0, 1 - d / 22)) * Math.min(1, edge / 6);
+        alpha = (0.55 * Math.max(0, 1 - d / 9) + 0.35 * Math.max(0, 1 - d / 26)) * Math.min(1, edge / 6);
       } else if (biome === Biome.Mountain) {
         rgb = MOUNTAIN_RGB;
         alpha = 0.5 * blot;
@@ -271,7 +277,7 @@ export class MapLayer {
     const hair = Math.max(0.045, 0.8 / detail);
     this.coast.echoes.forEach((echo, k) => {
       ctx.lineWidth = hair;
-      ctx.strokeStyle = `rgba(52,74,84,${0.62 - k * 0.14})`;
+      ctx.strokeStyle = seaInk(0.6 - k * 0.14);
       this.strokeSegments(ctx, echo, cx, cy);
     });
 
@@ -297,7 +303,7 @@ export class MapLayer {
       }
     });
     ctx.lineWidth = hair;
-    ctx.strokeStyle = 'rgba(52,74,84,0.45)';
+    ctx.strokeStyle = seaInk(0.42);
     ctx.stroke();
 
     ctx.lineWidth = Math.max(0.12, 1.5 / detail);
@@ -312,7 +318,7 @@ export class MapLayer {
 
     // Sand dots and grass first: they lie flat, everything tall is drawn over them.
     ctx.fillStyle = ink(0.4);
-    ctx.strokeStyle = 'rgba(72,82,40,0.75)';
+    ctx.strokeStyle = 'rgba(78,104,58,0.75)';
     ctx.lineWidth = line;
     ctx.beginPath();
     this.eachTile(cx, cy, (x, y, i) => {
@@ -367,7 +373,7 @@ export class MapLayer {
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#a9b07c';
+    ctx.fillStyle = CROWN;
     ctx.fill();
     ctx.stroke();
     if (detail < 16) return;
@@ -396,9 +402,9 @@ export class MapLayer {
     ctx.quadraticCurveTo(px + w * 0.3, base - h * 0.62, px + w, base);
     // Opaque at the summit to hide what is behind, dissolving into the ground at the foot.
     const body = ctx.createLinearGradient(0, top, 0, base);
-    body.addColorStop(0, '#d3bf98');
-    body.addColorStop(0.6, '#cbb58d');
-    body.addColorStop(1, 'rgba(203,181,141,0)');
+    body.addColorStop(0, '#dcdcd2');
+    body.addColorStop(0.6, '#c3c6bf');
+    body.addColorStop(1, 'rgba(195,198,191,0)');
     ctx.fillStyle = body;
     ctx.fill();
     ctx.strokeStyle = INK;

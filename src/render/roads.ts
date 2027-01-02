@@ -1,5 +1,5 @@
 import { CONFIG } from '../config.ts';
-import { INK } from './palette.ts';
+import { INK, ROAD, TRAIL } from './palette.ts';
 
 const W = CONFIG.paths;
 
@@ -111,7 +111,7 @@ export class RoadLines {
     ctx.lineCap = ctx.lineJoin = 'round';
     const far = detail < 16;
     if (any & 1) {
-      ctx.strokeStyle = far ? 'rgba(104,58,28,0.95)' : 'rgba(96,60,32,0.85)';
+      ctx.strokeStyle = TRAIL;
       ctx.lineWidth = far ? 0.27 : 0.1;
       ctx.setLineDash(far ? [0.6, 0.55] : [0.34, 0.3]);
       ctx.stroke(trails);
@@ -121,12 +121,12 @@ export class RoadLines {
       ctx.strokeStyle = INK;
       ctx.lineWidth = far ? 0.72 : 0.4;
       ctx.stroke(roads);
-      ctx.strokeStyle = far ? '#efdcae' : '#dcc291';
+      ctx.strokeStyle = ROAD;
       ctx.lineWidth = far ? 0.38 : 0.28;
       ctx.stroke(roads);
     }
     if (any & 4) {
-      ctx.strokeStyle = '#b5aa9a';
+      ctx.strokeStyle = '#b4bab8';
       ctx.stroke(paved);
       if (!far) {
         ctx.strokeStyle = INK;

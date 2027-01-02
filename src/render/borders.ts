@@ -36,8 +36,8 @@ export class Borders {
     this.side = Math.ceil(world.terrain.size / STEP) + 3;
   }
 
-  /** `viewer` is the tribe through whose eyes we look, 0 for the chronicler. */
-  draw(ctx: CanvasRenderingContext2D, camera: Camera, viewer: number): void {
+  /** Keeps the outlines fresh. `viewer` is the tribe through whose eyes we look, 0 for the chronicler. */
+  update(viewer: number): void {
     const quarter = Math.floor(this.world.tick / (CONFIG.time.ticksPerYear / 4));
     if (quarter !== this.drawnAt || viewer !== this.drawnFor) {
       // The quarterly change may take its time, one tribe a frame. Another pair of eyes needs its map at once.
@@ -51,6 +51,9 @@ export class Borders {
       if (atOnce) while (this.waiting.length) this.trace(viewer);
     }
     if (this.waiting.length) this.trace(viewer);
+  }
+
+  draw(ctx: CanvasRenderingContext2D, camera: Camera): void {
     ctx.save();
     ctx.translate(camera.toScreenX(0), camera.toScreenY(0));
     ctx.scale(camera.scale, camera.scale);

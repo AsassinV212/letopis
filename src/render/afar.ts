@@ -1,11 +1,9 @@
 import type { World } from '../sim/world.ts';
 import { growth, type Creature } from '../sim/creature.ts';
-import { Trait } from '../sim/genome.ts';
 import { isStanding, type House } from '../sim/houses.ts';
 import type { Camera } from './camera.ts';
-import { pelt } from './creatures.ts';
-import { ROOF } from './houses.ts';
-import { INK } from './palette.ts';
+import { PALE, isHunter } from './creatures.ts';
+import { INK, LAND, ROOF } from './palette.ts';
 import { cloak } from './people.ts';
 
 /**
@@ -14,12 +12,7 @@ import { cloak } from './people.ts';
  */
 export const AFAR = 9;
 
-/** Coats are rounded to so many hues and tones, so that dots of one colour come together. */
-const HUES = 16;
-const TONES = 3;
-const PELTS = Array.from({ length: HUES * TONES }, (_, i) => pelt(Math.floor(i / TONES) / HUES, ((i % TONES) + 0.5) / TONES));
-
-/** x, y and radius of every dot, by coat and by dye. Used over and over. */
+/** x, y and radius of every dot, by colour. Used over and over. */
 const herds = new Map<string, number[]>();
 const tribes = new Map<string, number[]>();
 
@@ -46,7 +39,7 @@ function drawDots(ctx: CanvasRenderingContext2D, dots: Map<string, number[]>, li
   }
 }
 
-/** Animals as small dots of their coat, people over them as larger ones in the dye of their tribe. */
+/** Animals as specks, hunters dark and the others pale; people over them as larger dots in the dye of their tribe. */
 export function drawCreaturesAfar(ctx: CanvasRenderingContext2D, camera: Camera, world: World, isSeen: (c: Creature) => boolean): void {
   const { width, height, scale } = camera;
   const unit = Math.min(3.2, 1 + scale * 0.27);
@@ -56,15 +49,13 @@ export function drawCreaturesAfar(ctx: CanvasRenderingContext2D, camera: Camera,
     if (x < -4 || y < -4 || x > width + 4 || y > height + 4 || !isSeen(c)) continue;
     const grown = 0.6 + 0.4 * growth(c);
     if (c.tribe) put(tribes, cloak(world.tribes.get(c.tribe)!.dye), x, y, unit * grown);
-    else {
-      const hue = Math.min(HUES - 1, Math.floor(c.genome[Trait.Hue]! * HUES));
-      const tone = Math.min(TONES - 1, Math.floor(c.genome[Trait.Tone]! * TONES));
-      put(herds, PELTS[hue * TONES + tone]!, x, y, unit * (0.5 + 0.2 * c.size) * grown);
-    }
+    else put(herds, isHunter(c) ? INK : LAND, x, y, unit * (0.28 + 0.14 * c.size) * grown);
   }
   ctx.strokeStyle = INK;
+  ctx.globalAlpha = PALE;
   // A thin line, or a small dot would be nothing but ink.
   drawDots(ctx, herds, unit * 0.15);
+  ctx.globalAlpha = 1;
   drawDots(ctx, tribes, unit * 0.23);
 }
 

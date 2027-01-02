@@ -1,9 +1,6 @@
 import { CONFIG } from '../config.ts';
 import type { House } from '../sim/houses.ts';
-import { INK } from './palette.ts';
-
-const WALL = '#a67c4d';
-export const ROOF = '#c9a25c';
+import { INK, ROOF, WOOD, ink } from './palette.ts';
 
 /** A log house with a gable roof, or as much of it as there are logs. (x, y) is the middle of its foot, `s` its width in pixels. */
 export function drawHouse(ctx: CanvasRenderingContext2D, h: House, dye: string, x: number, y: number, s: number): void {
@@ -17,12 +14,12 @@ export function drawHouse(ctx: CanvasRenderingContext2D, h: House, dye: string, 
   ctx.lineWidth = Math.max(0.03, 1 / s);
   const wall = done ? 0.42 : 0.12 + 0.3 * share;
   if (s > 12) {
-    ctx.fillStyle = 'rgba(59,38,22,0.18)';
+    ctx.fillStyle = ink(0.18);
     ctx.beginPath();
     ctx.ellipse(0.04, 0.02, 0.6, 0.09, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = WALL;
+  ctx.fillStyle = WOOD;
   ctx.fillRect(-0.42, -wall, 0.84, wall);
   ctx.strokeRect(-0.42, -wall, 0.84, wall);
   if (s > 14) {

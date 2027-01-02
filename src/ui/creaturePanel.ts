@@ -26,8 +26,6 @@ const DOING: Record<number, string> = {
 export class CreaturePanel {
   readonly root: HTMLElement;
   readonly follow: HTMLButtonElement;
-  private readonly empty = el('p', { className: 'muted' }, 'Нажмите на человека или животное на карте, чтобы увидеть его карточку.');
-  private readonly body: HTMLElement;
   private readonly title = el('h2');
   private readonly status = el('p', { className: 'muted' });
   private readonly portrait = el('canvas', { className: 'portrait' });
@@ -55,8 +53,8 @@ export class CreaturePanel {
       this.facts.set(name, dd);
       list.append(el('dt', {}, name), dd);
     }
-    this.body = el(
-      'section', { hidden: true },
+    this.root = el(
+      'section', {},
       this.title, this.status, this.portrait,
       el('div', { className: 'row' }, this.follow),
       this.energy.root, this.health.root, list,
@@ -65,16 +63,10 @@ export class CreaturePanel {
       ...this.genes.map((g) => g.view.root),
       this.parents,
     );
-    this.root = el('section', {}, this.empty, this.body);
-    this.body.style.display = 'none';
   }
 
   show(c: Creature | null): void {
     this.shown = c;
-    this.empty.hidden = !!c;
-    this.body.hidden = !c;
-    this.body.style.display = c ? 'grid' : 'none';
-    this.body.style.gap = '12px';
   }
 
   update(world: World): void {
@@ -141,7 +133,7 @@ export class CreaturePanel {
     ctx.fillRect(0, 0, w, h);
     const pose: Pose = { x: 0, y: 0, face: 1, stride: performance.now() / 160, moving: c.alive && c.hasTarget ? 1 : 0, seen: 0 };
     if (c.tribe) drawPersonSketch(ctx, c, dye, pose, w * 0.5, h * 0.5, h * 0.88);
-    else drawSketch(ctx, c, pose, w * 0.47, h * 0.5, Math.min(w * 0.42, h * (0.62 + 0.25 * c.genome[Trait.Size]!)));
+    else drawSketch(ctx, c, pose, w * 0.47, h * 0.5, Math.min(w * 0.42, h * (0.62 + 0.25 * c.genome[Trait.Size]!)), false);
   }
 }
 
