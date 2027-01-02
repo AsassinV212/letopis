@@ -8,6 +8,9 @@ export class Camera {
   height = 1;
   private worldSize: number;
   private flight: { x: number; y: number; scale: number } | null = null;
+  /** How far from the middle of the canvas flights end, in pixels: panels may cover a part of it. */
+  private offX = 0;
+  private offY = 0;
 
   constructor(worldSize: number) {
     this.worldSize = worldSize;
@@ -33,10 +36,11 @@ export class Camera {
     this.fit();
   }
 
-  /** Shows the whole island. */
+  /** Shows the whole island in what the panels leave free. */
   fit(): void {
-    this.x = this.y = this.worldSize / 2;
-    this.scale = Math.min(this.width, this.height) / this.worldSize;
+    this.scale = Math.max(this.minScale, Math.min(this.width + this.offX * 2, this.height + this.offY * 2) / this.worldSize);
+    this.x = this.worldSize / 2 - this.offX / this.scale;
+    this.y = this.worldSize / 2 - this.offY / this.scale;
   }
 
   toScreenX(x: number): number {
@@ -73,6 +77,12 @@ export class Camera {
     this.clamp();
   }
 
+  /** Flights bring their goal to the middle of what the panels leave free. */
+  setCovered(right: number, bottom: number): void {
+    this.offX = -right / 2;
+    this.offY = -bottom / 2;
+  }
+
   flyTo(x: number, y: number, scale = this.scale): void {
     this.flight = { x, y, scale };
   }
@@ -81,10 +91,12 @@ export class Camera {
     const f = this.flight;
     if (!f) return;
     const k = 1 - Math.exp(-dt * 6);
-    this.x += (f.x - this.x) * k;
-    this.y += (f.y - this.y) * k;
+    const x = f.x - this.offX / f.scale;
+    const y = f.y - this.offY / f.scale;
+    this.x += (x - this.x) * k;
+    this.y += (y - this.y) * k;
     this.scale *= Math.pow(f.scale / this.scale, k);
-    if (Math.abs(f.x - this.x) + Math.abs(f.y - this.y) < 0.02 && Math.abs(f.scale / this.scale - 1) < 0.01) {
+    if (Math.abs(x - this.x) + Math.abs(y - this.y) < 0.02 && Math.abs(f.scale / this.scale - 1) < 0.01) {
       this.flight = null;
     }
   }

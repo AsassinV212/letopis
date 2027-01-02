@@ -1,3 +1,4 @@
+import { USUAL_LAYERS, type Layers } from '../render/layers.ts';
 import type { Save } from '../sim/serialize.ts';
 import type { SlotInfo } from '../ui/savesPanel.ts';
 
@@ -54,4 +55,27 @@ export async function removeWorld(key: string): Promise<void> {
 export async function listWorlds(): Promise<SlotInfo[]> {
   const all = ((await run('readonly', (_, infos) => infos.getAll())) ?? []) as SlotInfo[];
   return all.sort((a, b) => b.savedAt - a.savedAt);
+}
+
+const LAYERS = 'letopis.layers';
+
+/** Which layers of the map the player has left on. A browser that keeps nothing starts from the usual ones. */
+export function readLayers(): Layers {
+  try {
+    const kept = JSON.parse(localStorage.getItem(LAYERS) ?? '{}') as Partial<Layers>;
+    const layers = { ...USUAL_LAYERS };
+    if (['all', 'hunters', 'none'].includes(kept.animals!)) layers.animals = kept.animals!;
+    for (const key of ['borders', 'treaties', 'trails', 'names'] as const) if (typeof kept[key] === 'boolean') layers[key] = kept[key];
+    return layers;
+  } catch {
+    return { ...USUAL_LAYERS };
+  }
+}
+
+export function keepLayers(layers: Layers): void {
+  try {
+    localStorage.setItem(LAYERS, JSON.stringify(layers));
+  } catch {
+    // Without storage the choice lives as long as the page.
+  }
 }

@@ -2,7 +2,7 @@ import { Action } from '../sim/brain.ts';
 import { growth, type Creature } from '../sim/creature.ts';
 import { TRAIT_COUNT, Trait } from '../sim/genome.ts';
 import { hash2 } from '../sim/rng.ts';
-import { INK, PAPER } from './palette.ts';
+import { INK, LAND, PAPER, ink } from './palette.ts';
 
 /** Where a creature is shown; follows the simulated position smoothly between steps. */
 export interface Pose {
@@ -22,50 +22,81 @@ const PIGMENTS = [
   [112, 122, 142], [108, 140, 138], [130, 148, 108], [160, 152, 86],
 ] as const;
 
-/** The hue gene walks around the ring of pigments, the tone gene darkens the coat. */
-export function pelt(hue: number, tone: number, lightness = 0): string {
+/** People are what one watches: animals are drawn with this much ink, unless the player has chosen one. */
+export const PALE = 0.62;
+/** The coat of a pale animal is nearly the colour of the land it stands on. */
+const LAND_RGB = [211, 214, 166] as const;
+const FADE = 0.55;
+/** Ink of `PALE` strength on such a coat. Solid, or the legs would show through the body. */
+const PALE_INK = '#626c61';
+
+export function isHunter(c: Creature): boolean {
+  return !c.tribe && c.genome[Trait.Diet]! >= 0.6;
+}
+
+/** The hue gene walks around the ring of pigments, the tone gene darkens the coat. `pale` washes it out. */
+export function pelt(hue: number, tone: number, lightness = 0, pale = false): string {
   const p = hue * PIGMENTS.length;
   const from = PIGMENTS[Math.floor(p) % PIGMENTS.length]!;
   const to = PIGMENTS[(Math.floor(p) + 1) % PIGMENTS.length]!;
   const t = p - Math.floor(p);
   const shade = 1.18 - tone * 0.36 + lightness / 60;
-  const mix = (i: 0 | 1 | 2) => Math.round(Math.min(245, (from[i] * (1 - t) + to[i] * t) * shade));
+  const fade = pale ? FADE : 0;
+  const mix = (i: 0 | 1 | 2) => Math.round(Math.min(245, (from[i] * (1 - t) + to[i] * t) * shade) * (1 - fade) + LAND_RGB[i] * fade);
   return `rgb(${mix(0)} ${mix(1)} ${mix(2)})`;
 }
 
 /** Length of an animal, height of a person, in pixels. */
 export function bodyLength(c: Creature, scale: number): number {
-  const real = c.size * growth(c) * (c.tribe ? 0.95 : 0.72) * scale;
+  const real = c.size * growth(c) * (c.tribe ? 0.95 : 0.42) * scale;
   // Seen from afar a creature is a sign on the map, not a speck to scale. On a small screen the signs shrink too.
-  const sign = (3.5 + (c.tribe ? 4.5 : 2.2) * c.size * growth(c)) * Math.min(1, 0.35 + scale * 0.11);
+  const sign = (c.tribe ? 3.5 + 4.5 * c.size * growth(c) : 2.3 + 1.4 * c.size * growth(c)) * Math.min(1, 0.35 + scale * 0.11);
   return Math.max(sign, real);
 }
 
-/** A small ink figure: body, head, legs. */
-export function drawFigure(ctx: CanvasRenderingContext2D, c: Creature, pose: Pose, x: number, y: number, length: number): void {
+/** A small ink figure: body, head, legs. Hunters have a pointed head and a long tail. */
+export function drawFigure(ctx: CanvasRenderingContext2D, c: Creature, pose: Pose, x: number, y: number, length: number, pale: boolean): void {
   const g = c.genome;
   const f = pose.face >= 0 ? 1 : -1;
   const half = length * 0.5;
   const thick = length * 0.3;
-  ctx.fillStyle = pelt(g[Trait.Hue]!, g[Trait.Tone]!);
+  const hunter = isHunter(c);
+  ctx.globalAlpha = pale ? PALE : 1;
+  ctx.fillStyle = pale ? (hunter ? PALE_INK : LAND) : pelt(g[Trait.Hue]!, g[Trait.Tone]!);
   ctx.beginPath();
-  ctx.ellipse(x, y, half, thick, 0, 0, Math.PI * 2);
-  ctx.moveTo(x + f * half * 1.45, y - thick);
-  ctx.arc(x + f * half * 1.1, y - thick, half * 0.42, 0, Math.PI * 2);
+  ctx.ellipse(x, y, half, hunter ? thick * 0.8 : thick, 0, 0, Math.PI * 2);
+  if (hunter) {
+    ctx.moveTo(x + f * half * 0.7, y - thick * 1.5);
+    ctx.lineTo(x + f * half * 1.75, y - thick * 0.6);
+    ctx.lineTo(x + f * half * 0.8, y - thick * 0.1);
+    ctx.closePath();
+  } else {
+    ctx.moveTo(x + f * half * 1.45, y - thick);
+    ctx.arc(x + f * half * 1.1, y - thick, half * 0.42, 0, Math.PI * 2);
+  }
   ctx.fill();
   ctx.stroke();
-  if (length < 4) return;
+  if (length < 4) {
+    ctx.globalAlpha = 1;
+    return;
+  }
   const swing = Math.sin(pose.stride) * pose.moving * length * 0.12;
   ctx.beginPath();
   ctx.moveTo(x - half * 0.5, y + thick * 0.8);
   ctx.lineTo(x - half * 0.5 + swing, y + thick * 2);
   ctx.moveTo(x + half * 0.5, y + thick * 0.8);
   ctx.lineTo(x + half * 0.5 - swing, y + thick * 2);
+  if (hunter) {
+    ctx.moveTo(x - f * half * 0.9, y - thick * 0.2);
+    ctx.quadraticCurveTo(x - f * half * 1.5, y, x - f * half * 1.8, y - thick * 1.3);
+  }
   ctx.stroke();
+  ctx.globalAlpha = 1;
 }
 
 /** A naturalist's sketch in side view. Every proportion comes from the genome. */
-export function drawSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pose, x: number, y: number, length: number): void {
+export function drawSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pose, x: number, y: number, length: number, pale: boolean): void {
+  const pen = pale ? PALE_INK : INK;
   const g = c.genome;
   const speed = g[Trait.Speed]!;
   const vision = g[Trait.Vision]!;
@@ -87,12 +118,12 @@ export function drawSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pos
   const legLength = 0.16 + 0.3 * speed;
   const legWidth = 0.075 - 0.03 * speed + 0.02 * g[Trait.Size]!;
   const sink = resting ? legLength * 0.75 : 0;
-  const fill = pelt(hue, tone);
-  const dark = pelt(hue, tone, -16);
-  const light = pelt(hue, tone, 13);
+  const fill = pelt(hue, tone, 0, pale);
+  const dark = pelt(hue, tone, -16, pale);
+  const light = pelt(hue, tone, 13, pale);
 
   // Shadow on the ground.
-  ctx.fillStyle = 'rgba(59,38,22,0.16)';
+  ctx.fillStyle = ink(0.14);
   ctx.beginPath();
   ctx.ellipse(0.03, bodyRy + legLength, 0.55, 0.07, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -111,14 +142,14 @@ export function drawSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pos
       ctx.lineTo(hip + swing + 0.06, footY);
       ctx.stroke();
     };
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = pen;
     ctx.lineWidth = legWidth + line * 2;
     limb();
     ctx.strokeStyle = color;
     ctx.lineWidth = legWidth;
     limb();
     if (diet > 0.55) {
-      ctx.strokeStyle = INK;
+      ctx.strokeStyle = pen;
       ctx.lineWidth = line;
       ctx.beginPath();
       ctx.moveTo(hip + swing + 0.07, footY);
@@ -131,7 +162,7 @@ export function drawSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pos
 
   // Tail: a tuft for slow bodies, a long rudder for fast ones.
   const tail = 0.14 + 0.38 * speed;
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = pen;
   ctx.lineWidth = 0.05 + line * 2;
   const wag = Math.sin(pose.stride * 0.5) * 0.05 * pose.moving;
   const tailPath = () => {
@@ -180,7 +211,7 @@ export function drawSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pos
     }
   }
   // Pen hatching under the belly.
-  ctx.strokeStyle = 'rgba(59,38,22,0.5)';
+  ctx.strokeStyle = ink(pale ? 0.3 : 0.5);
   ctx.lineWidth = line * 0.8;
   ctx.beginPath();
   for (let k = 0; k < 9; k++) {
@@ -190,7 +221,7 @@ export function drawSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pos
   }
   ctx.stroke();
   ctx.restore();
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = pen;
   ctx.lineWidth = line * 1.4;
   ctx.stroke();
 
@@ -221,7 +252,7 @@ export function drawSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pos
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = INK;
+  ctx.fillStyle = pen;
   ctx.beginPath();
   ctx.arc(headR + snout - 0.015, 0.02, 0.028, 0, Math.PI * 2);
   ctx.fill();
@@ -248,12 +279,12 @@ export function drawSketch(ctx: CanvasRenderingContext2D, c: Creature, pose: Pos
     ctx.arc(headR * 0.3, -headR * 0.25, eye, 0.2, Math.PI - 0.2);
     ctx.stroke();
   } else {
-    ctx.fillStyle = '#f4ead0';
+    ctx.fillStyle = PAPER;
     ctx.beginPath();
     ctx.arc(headR * 0.3, -headR * 0.25, eye, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = INK;
+    ctx.fillStyle = pen;
     ctx.beginPath();
     ctx.arc(headR * 0.3 + eye * 0.25, -headR * 0.25, eye * 0.55, 0, Math.PI * 2);
     ctx.fill();

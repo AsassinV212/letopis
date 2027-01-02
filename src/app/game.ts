@@ -4,15 +4,18 @@ import type { Creature } from '../sim/creature.ts';
 import { seedFromText } from '../sim/rng.ts';
 import { loadWorld, saveWorld } from '../sim/serialize.ts';
 import { World } from '../sim/world.ts';
+import { ChroniclePanel } from '../ui/chronicle.ts';
 import { CreaturePanel } from '../ui/creaturePanel.ts';
-import { button, plural, setText } from '../ui/dom.ts';
+import { button, el, plural, setText } from '../ui/dom.ts';
 import { GodPanel } from '../ui/godPanel.ts';
+import { icon, type IconName } from '../ui/icons.ts';
+import { LayersPanel } from '../ui/layersPanel.ts';
 import type { Settlers } from '../sim/tribes.ts';
 import { TribesPanel } from '../ui/tribesPanel.ts';
 import { SavesPanel } from '../ui/savesPanel.ts';
 import { WorldPanel } from '../ui/worldPanel.ts';
 import { attachInput } from './input.ts';
-import { getWorld, listWorlds, putWorld, removeWorld } from './storage.ts';
+import { getWorld, keepLayers, listWorlds, putWorld, readLayers, removeWorld } from './storage.ts';
 
 const SEASONS = ['весна', 'лето', 'осень', 'зима'];
 /** Time per frame the simulation may take before it yields to drawing. */
@@ -24,7 +27,16 @@ const LEAST_BUDGET_MS = 5;
 const CATCH_UP = 0.15;
 const AUTOSAVE_MS = 60_000;
 
-type Tab = 'world' | 'creature' | 'tribes' | 'god' | 'saves';
+/** Closer than this, in pixels per tile, an animal by a house can be told from the house. */
+const NEAR = 14;
+
+const SECTIONS = [
+  ['tribes', 'Племена'], ['chronicle', 'Летопись'], ['island', 'Остров'], ['layers', 'Слои'], ['god', 'Бог'], ['saves', 'Миры'],
+] as const satisfies readonly (readonly [IconName, string])[];
+
+type Section = (typeof SECTIONS)[number][0];
+/** What the drawer shows: a section of the rail or the card of a creature, which only the map opens. */
+type View = Section | 'creature';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -39,14 +51,20 @@ export class Game {
   private last = performance.now();
   private lastPanel = 0;
   private lastSave = performance.now();
-  private tab: Tab = 'world';
+  private view: View | null = null;
+  /** The drawer was opened from the map, so a tap on empty land closes it. */
+  private byTap = false;
+  /** Everything but the map is hidden. */
+  private bare = false;
   private following = false;
   private noticeTimer = 0;
-  private readonly side = $('side');
-  private readonly tabs = new Map<Tab, { button: HTMLButtonElement; root: HTMLElement }>();
+  private readonly rail = new Map<View, HTMLButtonElement>();
+  private readonly hide = railButton('hide', HIDE, () => this.setBare(!this.bare));
   private readonly speedButtons = new Map<number, HTMLButtonElement>();
   private readonly worldPanel = new WorldPanel((id) => this.showOne((c) => c.species === id));
   private readonly creaturePanel = new CreaturePanel((id) => this.select(id, true), () => this.setFollowing(!this.following));
+  private readonly chronicle = new ChroniclePanel((id) => this.select(id, true));
+  private readonly layers: LayersPanel;
   private readonly tribes = new TribesPanel({
     look: (id) => this.lookAs(id),
     goTo: (x, y) => this.renderer.camera.flyTo(x, y, Math.max(14, this.renderer.camera.scale)),
@@ -59,14 +77,24 @@ export class Game {
   constructor(world: World) {
     this.world = world;
     const canvas = $<HTMLCanvasElement>('map');
+    this.renderer = new Renderer(canvas, world);
+    this.renderer.layers = readLayers();
+    this.layers = new LayersPanel(this.renderer.layers, (layers) => {
+      this.renderer.layers = layers;
+      keepLayers(layers);
+    });
     this.god = new GodPanel(
       (c) => {
         this.world.command(c);
         this.world.applyCommands();
       },
       () => {
-        canvas.classList.toggle('tool', !!this.god?.tool);
-        if (this.renderer) this.renderer.brush = null;
+        // The first call comes from the panel itself while it is being built.
+        const name = this.god?.toolName ?? '';
+        canvas.classList.toggle('tool', !!name);
+        this.renderer.brush = null;
+        $('tool').hidden = !name;
+        setText($('tool-name'), `${name}: нажмите на карту`);
       },
     );
     this.saves = new SavesPanel({
@@ -76,12 +104,15 @@ export class Game {
       create: (text: string, settlers: Settlers, size: number) => this.replace(new World(text ? seedFromText(text) : randomSeed(), settlers, size), 'Новый мир создан'),
       list: listWorlds,
     });
-    this.buildTabs();
+    this.buildRail();
     this.buildSpeeds();
-    this.renderer = new Renderer(canvas, world);
     this.afterWorldChange();
+    // A phone has no room to spare.
+    this.open(isPhone() ? null : 'tribes');
+    this.renderer.camera.fit();
 
     $('eyes-off').addEventListener('click', () => this.lookAs(0));
+    $('tool-off').addEventListener('click', () => this.god.drop());
     attachInput(canvas, this.renderer.camera, { tap: (x, y) => this.tap(x, y) });
     canvas.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'mouse') this.moveBrush(e.offsetX, e.offsetY);
@@ -91,7 +122,10 @@ export class Game {
     canvas.addEventListener('pointermove', (e) => {
       if (e.buttons && this.following && Math.abs(e.movementX) + Math.abs(e.movementY) > 2) this.setFollowing(false);
     });
-    new ResizeObserver(() => this.renderer.resize()).observe($('stage'));
+    new ResizeObserver(() => {
+      this.renderer.resize();
+      this.measure();
+    }).observe($('stage'));
     addEventListener('keydown', (e) => this.key(e));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) void this.store('auto', false);
@@ -133,7 +167,7 @@ export class Game {
     const drawn = performance.now();
     this.renderer.draw(dt, this.speed);
     this.drawing += (performance.now() - drawn - this.drawing) * 0.1;
-    if (now - this.lastPanel > (this.tab === 'creature' ? 100 : 500)) {
+    if (now - this.lastPanel > (this.view === 'creature' ? 100 : 500)) {
       this.lastPanel = now;
       this.updatePanels();
     }
@@ -150,52 +184,89 @@ export class Game {
     let people = 0;
     for (const c of w.creatures) if (c.tribe) people++;
     const animals = w.creatures.length - people;
-    setText($('date'), `Год ${Math.floor(w.year)}, ${season}. ${people} ${plural(people, 'человек', 'человека', 'человек')}, ${animals} ${plural(animals, 'животное', 'животных', 'животных')}${this.lagging ? '. Компьютер не успевает за этой скоростью' : ''}`);
-    if (this.side.classList.contains('closed')) return;
-    if (this.tab === 'world') this.worldPanel.update(w);
-    if (this.tab === 'creature') this.creaturePanel.update(w);
-    if (this.tab === 'tribes') this.tribes.update(w, this.renderer.viewedTribe);
-    if (this.tab === 'god') this.god.update(w);
+    setText($('date'), `Год ${Math.floor(w.year)}, ${season}`);
+    setText($('people'), `${people} ${plural(people, 'человек', 'человека', 'человек')}`);
+    setText($('animals'), `, ${animals} ${plural(animals, 'животное', 'животных', 'животных')}`);
+    $('lag').hidden = !this.lagging;
+    if (this.view === 'tribes') this.tribes.update(w, this.renderer.viewedTribe);
+    if (this.view === 'chronicle') this.chronicle.update(w);
+    if (this.view === 'island') this.worldPanel.update(w);
+    if (this.view === 'creature') this.creaturePanel.update(w);
+    if (this.view === 'god') this.god.update(w);
   }
 
-  private buildTabs(): void {
-    const items: [Tab, string, HTMLElement][] = [
-      ['world', 'Мир', this.worldPanel.root],
-      ['creature', 'Существо', this.creaturePanel.root],
-      ['tribes', 'Племена', this.tribes.root],
-      ['god', 'Бог', this.god.root],
-      ['saves', 'Миры', this.saves.root],
-    ];
-    for (const [tab, name, root] of items) {
-      const b = button(name, () => this.openTab(tab, true));
-      b.setAttribute('role', 'tab');
-      this.tabs.set(tab, { button: b, root });
-      $('tabs').append(b);
-      $('panel').append(root);
-    }
-    if (matchMedia('(max-width: 760px)').matches) this.side.classList.add('closed');
-    this.openTab('world', false);
+  private get views(): Record<View, HTMLElement> {
+    return {
+      tribes: this.tribes.root, chronicle: this.chronicle.root, island: this.worldPanel.root, layers: this.layers.root,
+      god: this.god.root, saves: this.saves.root, creature: this.creaturePanel.root,
+    };
   }
 
-  /** On a phone tapping the open tab folds the panel away. */
-  private openTab(tab: Tab, byHand: boolean): void {
-    const phone = matchMedia('(max-width: 760px)').matches;
-    if (byHand) this.side.classList.toggle('closed', phone && tab === this.tab && !this.side.classList.contains('closed'));
-    if (tab !== this.tab) $('panel').scrollTop = 0;
-    this.tab = tab;
-    const open = !this.side.classList.contains('closed');
-    for (const [key, t] of this.tabs) {
-      t.button.setAttribute('aria-selected', String(open && key === tab));
-      t.root.hidden = key !== tab;
+  private buildRail(): void {
+    for (const [section, name] of SECTIONS) {
+      const b = railButton(section, name, () => (this.view === section ? this.close() : this.open(section)));
+      b.setAttribute('aria-controls', 'drawer');
+      this.rail.set(section, b);
+      $('rail').append(b);
     }
-    if (tab === 'saves') void this.saves.refresh().catch(() => this.notify('Хранилище браузера недоступно'));
+    $('rail').append(this.hide);
+    const close = el('button', { type: 'button', id: 'drawer-off', 'aria-label': 'Закрыть', title: 'Закрыть', onclick: () => this.close() }, icon('close'));
+    $('drawer-head').append(close);
+    $('panel').append(...Object.values(this.views));
+  }
+
+  /** Shows one view in the drawer, or with null puts the drawer away. */
+  private open(view: View | null, byTap = false): void {
+    if (view !== this.view) $('panel').scrollTop = 0;
+    this.view = view;
+    this.byTap = byTap;
+    $('drawer').hidden = !view;
+    for (const [key, root] of Object.entries(this.views)) root.hidden = key !== view;
+    for (const [key, b] of this.rail) b.setAttribute('aria-expanded', String(key === view));
+    setText($('drawer-name'), SECTIONS.find(([key]) => key === view)?.[1] ?? 'Карточка');
+    if (view === 'saves') void this.saves.refresh().catch(() => this.notify('Хранилище браузера недоступно'));
+    this.measure();
     this.lastPanel = 0;
+  }
+
+  /** Puts the drawer away together with what it was about. Who is being followed stays chosen. */
+  private close(): void {
+    const { view } = this;
+    if ($('drawer').contains(document.activeElement)) this.rail.get(view!)?.focus();
+    this.open(null);
+    if (view === 'tribes') this.tribes.choosePlace(0);
+    if (view === 'creature' && !this.following) this.select(0, false);
+  }
+
+  /** Tells the camera how much of the map the drawer covers: a sheet from below on a phone, a card at the side elsewhere. */
+  private measure(): void {
+    const stage = $('stage').getBoundingClientRect();
+    const box = $('drawer').getBoundingClientRect();
+    if (!this.view) this.renderer.camera.setCovered(0, 0);
+    else if (isPhone()) this.renderer.camera.setCovered(0, stage.bottom - box.top);
+    else this.renderer.camera.setCovered(stage.right - box.left, 0);
+  }
+
+  /** Leaves nothing on the screen but the map and one button. */
+  private setBare(on: boolean): void {
+    if (on) {
+      this.god.drop();
+      if (this.view) this.close();
+      this.notify(matchMedia('(hover: hover)').matches ? 'Панели скрыты. Вернуть их: кнопка с глазом или клавиша H' : 'Панели скрыты. Вернуть их: кнопка с глазом');
+    }
+    this.bare = on;
+    document.body.classList.toggle('bare', on);
+    this.hide.replaceChildren(...railFace(on ? 'show' : 'hide', on ? 'Показать панели' : HIDE));
   }
 
   private buildSpeeds(): void {
     const speeds = [0, ...CONFIG.time.speeds];
     for (const s of speeds) {
-      const b = button(s === 0 ? 'Пауза' : `x${s}`, () => this.setSpeed(s));
+      const b = button(s === 0 ? '' : `x${s}`, () => this.setSpeed(s));
+      if (s === 0) {
+        b.append(icon('pause'));
+        b.ariaLabel = b.title = 'Пауза';
+      }
       this.speedButtons.set(s, b);
       $('speeds').append(b);
     }
@@ -215,7 +286,13 @@ export class Game {
       e.preventDefault();
       this.setSpeed(this.speed === 0 ? 1 : 0);
     } else if (['1', '2', '3'].includes(e.key)) this.setSpeed(CONFIG.time.speeds[Number(e.key) - 1]!);
-    else if (e.key === 'Escape') this.select(0, false);
+    else if (e.code === 'KeyH' && !e.ctrlKey && !e.metaKey && !e.altKey) this.setBare(!this.bare);
+    else if (e.key === 'Escape') {
+      if (this.god.tool) this.god.drop();
+      else if (this.view) this.close();
+      else if (this.bare) this.setBare(false);
+      else this.select(0, false);
+    }
   }
 
   private tap(x: number, y: number): void {
@@ -229,30 +306,33 @@ export class Game {
       this.moveBrush(x, y);
       return;
     }
+    // People first. From afar a tap among houses means the houses, not the specks between them.
     const who = this.renderer.pick(x, y);
-    const place = who ? 0 : this.renderer.pickPlace(x, y);
-    this.select(who?.id ?? 0, false);
-    if (!place) return;
-    this.tribes.choosePlace(place);
-    this.side.classList.remove('closed');
-    this.openTab('tribes', false);
+    const place = who && (who.tribe || camera.scale >= NEAR) ? 0 : this.renderer.pickPlace(x, y);
+    if (who && !place) return this.select(who.id, false, true);
+    const wasOpen = this.byTap;
+    this.select(0, false);
+    if (place) {
+      this.open('tribes', true);
+      this.tribes.choosePlace(place);
+    } else if (wasOpen && this.view) this.close();
   }
 
   private moveBrush(x: number, y: number): void {
     this.renderer.brush = this.god.tool ? { x, y, radius: this.god.radius } : null;
   }
 
-  private select(id: number, fly: boolean): void {
+  private select(id: number, fly: boolean, byTap = false): void {
     const c = this.world.byId.get(id) ?? null;
     this.renderer.selectedId = c ? id : 0;
     this.creaturePanel.show(c);
     if (!c) {
       this.setFollowing(false);
+      if (this.view === 'creature') this.open(null);
       return;
     }
+    this.open('creature', byTap);
     if (fly) this.renderer.camera.flyTo(c.x, c.y, Math.max(26, this.renderer.camera.scale));
-    this.side.classList.remove('closed');
-    this.openTab('creature', false);
   }
 
   private showOne(wanted: (c: Creature) => boolean): void {
@@ -317,6 +397,7 @@ export class Game {
   private afterWorldChange(): void {
     this.select(0, false);
     this.tribes.setWorld(this.world);
+    this.chronicle.setWorld();
     this.debt = 0;
     this.lastSave = performance.now();
     this.saves.setSeed(this.world.seed);
@@ -332,6 +413,22 @@ export class Game {
     clearTimeout(this.noticeTimer);
     this.noticeTimer = window.setTimeout(() => n.classList.remove('show'), 2600);
   }
+}
+
+function isPhone(): boolean {
+  return matchMedia('(max-width: 760px)').matches;
+}
+
+/** On a phone the names stand in a row and have to be short. */
+const HIDE = isPhone() ? 'Скрыть' : 'Скрыть всё';
+
+/** An icon with its name, which shows beside it, or under it on a phone. */
+function railFace(name: IconName, text: string): Node[] {
+  return [icon(name), el('span', {}, text)];
+}
+
+function railButton(name: IconName, text: string, onclick: () => void): HTMLButtonElement {
+  return el('button', { type: 'button', onclick }, ...railFace(name, text));
 }
 
 export function randomSeed(): number {

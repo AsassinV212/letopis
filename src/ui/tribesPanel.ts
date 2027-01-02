@@ -1,16 +1,13 @@
 import { CONFIG } from '../config.ts';
 import { cloak } from '../render/people.ts';
 import { isStanding } from '../sim/houses.ts';
-import type { Entry } from '../sim/mind.ts';
 import { trialOf } from '../sim/things.ts';
-import { personName, type Tribe } from '../sim/tribes.ts';
+import type { Tribe } from '../sim/tribes.ts';
 import type { World } from '../sim/world.ts';
+import { ChronicleList, chip } from './chronicle.ts';
 import { button, el, plural, setText } from './dom.ts';
 import { PlaceCard, placeRow } from './placeCard.ts';
-import { MILESTONES, dealText, factText, from, relationText, objectName, placeWord, tradeText, withThem } from './words.ts';
-
-const SHOWN = 60;
-const HOW: Partial<Record<Entry['kind'], string>> = { found: 'Открытие', heard: 'Узнали от соседей', lost: 'Утрачено' };
+import { MILESTONES, from, relationText, placeWord, tradeText } from './words.ts';
 
 interface Actions {
   /** Look at the island through the eyes of a tribe, 0 for the whole map. */
@@ -21,11 +18,11 @@ interface Actions {
   place(id: number): void;
 }
 
-/** The tribes, what they know and remember, and how it came about. */
+/** The tribes, their settlements, what they know and remember. */
 export class TribesPanel {
   readonly root: HTMLElement;
   private readonly list = el('ul', { className: 'list' });
-  private readonly nobody = el('p', { className: 'muted' }, 'Людей на острове нет. Поселить племя можно во вкладке «Бог».');
+  private readonly nobody = el('p', { className: 'muted' }, 'Людей на острове нет. Поселить племя можно в разделе «Бог».');
   private readonly all: HTMLElement;
   private readonly skills = el('ul', { className: 'lore' });
   private readonly card: HTMLElement;
@@ -37,20 +34,17 @@ export class TribesPanel {
   private readonly neighbours = el('ul', { className: 'ties' });
   private readonly known = el('ul', { className: 'facts-known' });
   private readonly missing = el('p', { className: 'muted' });
-  private readonly entriesTitle = el('h3');
-  private readonly entries = el('ol', { className: 'entries' });
-  private readonly empty = el('p', { className: 'muted' }, 'Пока пусто. Люди начинают с нуля и узнают мир на пробах.');
+  private readonly entries: ChronicleList;
   private readonly actions: Actions;
   private readonly settlements = el('ul', { className: 'list' });
   private readonly placeCard: PlaceCard;
   private chosen = 0;
   private place = 0;
   private viewed = 0;
-  private newest: Entry | null = null;
-  private entriesOf = '';
 
   constructor(actions: Actions) {
     this.actions = actions;
+    this.entries = new ChronicleList(actions.person);
     this.placeCard = new PlaceCard({
       goTo: actions.goTo, tribe: (id) => this.choose(id), place: (id) => this.choosePlace(id), close: () => this.choose(0),
     });
@@ -65,7 +59,12 @@ export class TribesPanel {
       this.facts.set(name, dd);
       facts.append(el('dt', {}, name), dd);
     }
-    this.all = el('div', { className: 'block' }, el('h3', {}, 'Племена'), this.list, this.nobody, el('h3', {}, 'Что умеют'), this.skills);
+    this.all = el(
+      'div', { className: 'block' },
+      this.list, this.nobody,
+      el('p', { className: 'muted' }, 'Нажмите на человека, дом или животное на карте, чтобы увидеть карточку.'),
+      el('h3', {}, 'Что умеют'), this.skills,
+    );
     this.card = el(
       'div', { className: 'block', hidden: true },
       el('div', { className: 'row' }, button('Все племена', () => this.choose(0))),
@@ -76,7 +75,7 @@ export class TribesPanel {
       el('h3', {}, 'Соседи, уговоры, обмен'), this.neighbours,
       el('h3', {}, 'Умеют'), this.known, this.missing,
     );
-    this.root = el('section', {}, this.all, this.card, this.placeCard.root, this.entriesTitle, this.empty, this.entries);
+    this.root = el('section', {}, this.all, this.card, this.placeCard.root, this.entries.root);
   }
 
   /** Opens the card of a tribe, 0 for the list of all. */
@@ -108,7 +107,7 @@ export class TribesPanel {
   setWorld(world: World): void {
     this.world = world;
     this.chosen = 0;
-    this.newest = null;
+    this.entries.clear();
     this.setPlace(0);
   }
 
@@ -124,7 +123,9 @@ export class TribesPanel {
     if (place) this.placeCard.update(world, place);
     else if (this.chosen) this.showCard(world, tribe!);
     else this.showAll(world);
-    this.showEntries(world);
+    this.entries.root.hidden = !this.chosen && !place;
+    if (place) this.entries.update(world, `place ${place.id}`, 'Летопись поселения', (e) => e.place === place.id || e.into === place.id);
+    else if (this.chosen) this.entries.update(world, `tribe ${this.chosen}`, 'Летопись племени', (e) => e.tribe === this.chosen || e.other === this.chosen);
   }
 
   private showAll(world: World): void {
@@ -214,71 +215,4 @@ export class TribesPanel {
     this.missing.hidden = !rest.length;
     setText(this.missing, `Не умеют: ${rest.join(', ')}`);
   }
-
-  /** Adds only what is new, so that a click is not lost and the list does not jump under the reader. */
-  private showEntries(world: World): void {
-    setText(this.entriesTitle, this.place ? 'Летопись поселения' : this.chosen ? 'Летопись племени' : 'Летопись острова');
-    const mine = (e: Entry) => (this.place ? e.place === this.place || e.into === this.place : this.chosen ? e.tribe === this.chosen || e.other === this.chosen : isBig(e));
-    const { chronicle } = world;
-    const subject = `${this.place}/${this.chosen}`;
-    if (this.entriesOf !== subject) this.newest = null;
-    this.entriesOf = subject;
-    const last = this.newest ? chronicle.lastIndexOf(this.newest) : -1;
-    if (last < 0) this.entries.replaceChildren();
-    for (const e of chronicle.slice(last + 1).filter(mine).slice(-SHOWN)) this.entries.prepend(this.line(world, e));
-    while (this.entries.childElementCount > SHOWN) this.entries.lastElementChild!.remove();
-    for (const b of this.entries.querySelectorAll('button')) if (!world.byId.has(Number(b.dataset.id))) b.remove();
-    this.newest = chronicle.at(-1) ?? null;
-    this.empty.hidden = this.entries.childElementCount > 0;
-  }
-
-  private line(world: World, e: Entry): HTMLElement {
-    const tribe = world.tribes.get(e.tribe)!;
-    const other = world.tribes.get(e.other ?? 0);
-    const year = `Год ${Math.floor(e.tick / CONFIG.time.ticksPerYear)}. `;
-    const how = HOW[e.kind];
-    if (e.place || e.goods) return el('li', { className: 'event' }, el('span', { className: 'muted' }, year), el('span', {}, e.goods ? swapText(tribe.name, other?.name ?? '', e.goods) : placeText(world, e)));
-    if (e.pact) return el('li', { className: 'event' }, el('span', { className: 'muted' }, year), el('span', {}, dealText(e.kind, e.pact, tribe.name, other?.name ?? '')));
-    if (!how) {
-      const text = {
-        split: `${tribe.name} отделились ${from(other?.name ?? '')}`,
-        joined: `${tribe.name} влились в племя ${other?.name ?? ''}`,
-        met: `${tribe.name} встретились ${withThem(other?.name ?? '')}`,
-        gone: `${tribe.name}: умер последний человек племени`,
-      }[e.kind as 'split' | 'joined' | 'met' | 'gone'];
-      return el('li', { className: 'event' }, el('span', { className: 'muted' }, year), el('span', {}, text));
-    }
-    const head = el('span', { className: 'muted' }, `${year}${how}, `, chip(tribe));
-    const item = el('li', { className: e.kind }, head, el('span', {}, factText(world, e.trial)));
-    if (e.person && world.byId.has(e.person)) {
-      const name = el('button', { type: 'button', className: 'link', onclick: () => this.actions.person(e.person) }, personName(e.person, world.seed));
-      name.dataset.id = String(e.person);
-      item.append(name);
-    }
-    return item;
-  }
-}
-
-function swapText(one: string, other: string, [gave, got]: [number, number]): string {
-  return `${one} и ${other} впервые поменялись вещами: ${objectName(gave)} на ${objectName(got)}`;
-}
-
-/** What became of a settlement. */
-function placeText(world: World, { kind, place, into, tribe, tick }: Entry): string {
-  const s = world.settlements[place! - 1]!;
-  if (kind === 'merged') return `${s.name}: дома слились с соседним поселением ${world.settlements[into! - 1]!.name}`;
-  if (kind === 'deserted') return `${s.name}: последние жители ушли, поселение опустело`;
-  const who = world.tribes.get(tribe)!.name;
-  return tick > s.founded ? `${s.name}: в пустые дома снова пришли люди, ${who}` : `${who}: на карте появилось поселение ${s.name}`;
-}
-
-/** Worth a line in the chronicle of the island. Not every tribe that learns what others knew before is. */
-function isBig(e: Entry): boolean {
-  return e.wide !== false;
-}
-
-function chip(t: Tribe): HTMLElement {
-  const mark = el('i');
-  mark.style.background = cloak(t.dye);
-  return el('span', { className: 'chip' }, mark, t.name);
 }

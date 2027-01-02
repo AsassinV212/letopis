@@ -1,11 +1,11 @@
 import { Form, Mat, formOf, materialOf } from '../sim/things.ts';
-import { INK } from './palette.ts';
+import { CROWN, INK, WOOD } from './palette.ts';
 
 const COLORS: Record<number, string> = {
-  [Mat.Stone]: '#a79d8d', [Mat.Flint]: '#6d6a66', [Mat.Wood]: '#8a5f38', [Mat.Bone]: '#efe4c8', [Mat.Coal]: '#2d2723',
+  [Mat.Stone]: '#a79d8d', [Mat.Flint]: '#6d6a66', [Mat.Wood]: '#8a5f3c', [Mat.Bone]: '#efe4c8', [Mat.Coal]: '#2d2723',
   [Mat.Ore]: '#a4583a', [Mat.Iron]: '#8795a0', [Mat.Meat]: '#b4553f', [Mat.RedBerry]: '#b23b2e', [Mat.BlueBerry]: '#44618f',
   [Mat.WhiteBerry]: '#efe8d2', [Mat.BrownMushroom]: '#94683c', [Mat.RedMushroom]: '#b8432f', [Mat.Root]: '#c08a4a',
-  [Mat.Log]: '#a67c4d', [Mat.Tree]: '#a9b07c',
+  [Mat.Log]: WOOD, [Mat.Tree]: CROWN,
 };
 
 export function thingColor(t: number): string {

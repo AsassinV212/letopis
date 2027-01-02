@@ -3,26 +3,34 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#241b15" />
+    <meta name="theme-color" content="#14212b" />
     <meta name="description" content="Живая карта острова, на котором существа эволюционируют сами." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ead9b5'/%3E%3Cpath d='M6 24 13 9l4 8 3-5 6 12z' fill='none' stroke='%233b2616' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ebe5d5'/%3E%3Cpath d='M6 24 13 9l4 8 3-5 6 12z' fill='none' stroke='%231c2b36' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E" />
     <title>Летописец</title>
   </head>
   <body>
-    <header id="bar">
-      <h1>Летописец</h1>
-      <p id="date" aria-live="off"></p>
-      <div id="speeds" role="group" aria-label="Скорость времени"></div>
-    </header>
     <main id="stage">
+      <h1 class="unseen">Летописец</h1>
       <canvas id="map" aria-label="Карта острова"></canvas>
-      <div id="eyes" hidden><span id="eyes-name"></span><button type="button" id="eyes-off">Вся карта</button></div>
       <p id="notice" role="status"></p>
+      <div id="modes">
+        <div id="eyes" class="mode" hidden><span id="eyes-name"></span><button type="button" id="eyes-off">Вся карта</button></div>
+        <div id="tool" class="mode" hidden><span id="tool-name"></span><button type="button" id="tool-off">Хватит</button></div>
+      </div>
     </main>
-    <aside id="side">
-      <nav id="tabs" role="tablist"></nav>
+    <header id="plate" class="card">
+      <div id="when">
+        <p id="date"></p>
+        <p id="count" class="muted"><span id="people"></span><span id="animals"></span></p>
+      </div>
+      <div id="speeds" role="group" aria-label="Скорость времени"></div>
+      <p id="lag" class="muted" hidden>Компьютер не успевает за этой скоростью</p>
+    </header>
+    <aside id="drawer" class="card" aria-labelledby="drawer-name" hidden>
+      <div id="drawer-head"><h2 id="drawer-name"></h2></div>
       <div id="panel"></div>
     </aside>
+    <nav id="rail" class="card" aria-label="Разделы"></nav>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -5,7 +5,7 @@ import { hash2 } from '../sim/rng.ts';
 import { Form, formOf } from '../sim/things.ts';
 import { bestWeapon } from '../sim/work.ts';
 import type { Pose } from './creatures.ts';
-import { INK } from './palette.ts';
+import { INK, ink } from './palette.ts';
 import { thingColor } from './things.ts';
 
 /** Dyes for the cloaks: every tribe has its own. As many as `DYES` in the simulation. */
@@ -84,7 +84,7 @@ export function drawPersonSketch(ctx: CanvasRenderingContext2D, c: Creature, dye
   ctx.translate(x, y);
   ctx.scale(height * (pose.face >= 0 ? 1 : -1), height);
   ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.fillStyle = 'rgba(59,38,22,0.16)';
+  ctx.fillStyle = ink(0.16);
   ctx.beginPath();
   ctx.ellipse(0.02, foot, 0.24, 0.035, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -130,15 +130,18 @@ export function drawPersonSketch(ctx: CanvasRenderingContext2D, c: Creature, dye
   // Fur trim and pen folds, the same every time for the same person.
   ctx.fillStyle = 'rgba(244,234,208,0.55)';
   ctx.fillRect(-0.3, 0.2, 0.6, 0.12);
-  ctx.strokeStyle = 'rgba(59,38,22,0.5)';
-  ctx.lineWidth = line * 0.8;
-  ctx.beginPath();
-  for (let k = 0; k < 5; k++) {
-    const fx = -wide + k * wide * 0.5 + 0.02 * hash2(k, 7, c.id);
-    ctx.moveTo(fx * 0.5, -0.12 + 0.08 * hash2(k, 8, c.id));
-    ctx.lineTo(fx * 1.1, 0.24);
+  // On a small figure the folds would hide the dye.
+  if (height > 48) {
+    ctx.strokeStyle = ink(0.5);
+    ctx.lineWidth = line * 0.8;
+    ctx.beginPath();
+    for (let k = 0; k < 5; k++) {
+      const fx = -wide + k * wide * 0.5 + 0.02 * hash2(k, 7, c.id);
+      ctx.moveTo(fx * 0.5, -0.12 + 0.08 * hash2(k, 8, c.id));
+      ctx.lineTo(fx * 1.1, 0.24);
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
   ctx.restore();
   ctx.strokeStyle = INK;
   ctx.lineWidth = line * 1.4;
