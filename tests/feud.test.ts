@@ -10,6 +10,7 @@ import { learn } from '../src/sim/mind.ts';
 import { loadWorld, saveWorld } from '../src/sim/serialize.ts';
 import { meet } from '../src/sim/society.ts';
 import { Act, Form, Mat, thing, trialKey } from '../src/sim/things.ts';
+import { Biome } from '../src/sim/terrain.ts';
 import { World } from '../src/sim/world.ts';
 
 const F = CONFIG.feud;
@@ -166,6 +167,17 @@ test('nobody raids alone, and nobody raids friends', () => {
   const friends = rivals(8, 3, 20);
   muster(friends.w, friends.us[0]!);
   expect(friends.us.every((c) => !c.mind!.job)).toBe(true);
+});
+
+test('nobody sets out for where a bay lies in between', () => {
+  const { w, r, us } = rivals(9, 2, 20);
+  Object.assign(r, { trust: -90, feud: 1 });
+  const { terrain } = w;
+  const home = w.tribes.get(1)!.home!;
+  const middle = Math.floor(home.x + 10);
+  for (let y = 0; y < terrain.size; y++) for (let x = middle; x < middle + 4; x++) terrain.biome[y * terrain.size + x] = Biome.Water;
+  muster(w, us[0]!);
+  expect(us.every((c) => !c.mind!.job)).toBe(true);
 });
 
 test('a raid gathers, goes there, burns an empty house and comes home; it survives saving on the way', () => {

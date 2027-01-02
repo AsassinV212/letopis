@@ -190,7 +190,7 @@ export function musterRaid(world: World, c: Creature): Job | null {
   for (const [tribe, r] of foes) {
     if (r.raid && tick - r.raid < F.pauseYears * YEAR) continue;
     for (const at of placesOf(world, tribe)) {
-      if (at.people > force * F.dare || squared(at, c) > F.reach * F.reach || (goal && squared(goal, c) <= squared(at, c))) continue;
+      if (at.people > force * F.dare || squared(at, c) > F.reach * F.reach || (goal && squared(goal, c) <= squared(at, c)) || !isDryWay(world, c, at)) continue;
       goal = at;
       feud = r;
       enemy = tribe;
@@ -231,6 +231,16 @@ export function march(world: World, c: Creature, seen: readonly Creature[], coun
 /** The nearest house of the enemy. In a settlement it does not matter who built it but who lives there. */
 function targetFor(world: World, c: Creature, enemy: number, reach: number): House | null {
   return nearestHouse(world, c, reach, (h) => (world.settlements[h.place - 1] ?? h).tribe === enemy);
+}
+
+/** Nobody has boats: with a bay in between a party would only stand on the shore. Cutting a corner of the coast does no harm. */
+function isDryWay(world: World, from: { x: number; y: number }, to: { x: number; y: number }): boolean {
+  const steps = Math.ceil(Math.sqrt(squared(from, to)));
+  let wet = 0;
+  for (let k = 1; k < steps; k++) {
+    if (!world.terrain.isLand(from.x + ((to.x - from.x) * k) / steps, from.y + ((to.y - from.y) * k) / steps)) wet++;
+  }
+  return wet < 2;
 }
 
 /** Where a tribe lives and how many are there: its settlements, or its home while it has none. */
