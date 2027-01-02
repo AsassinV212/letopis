@@ -9,6 +9,7 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
 - Behaviour emerges from genes, memory and world rules. Never script outcomes ("in year 300 discover iron").
 - The player observes but can intervene at any moment.
 - The map shows only what creatures have learned. The unexplored stays blank parchment.
+- People are what one watches. Animals are small and pale on the map, only the chosen one is drawn in full colour (user's decision).
 - The chronicler remembers everything any tribe has charted. A tribe forgets land nobody has seen for years.
 - People are a separate kind, never evolved from animals. Only people lift the fog, and animals are drawn
   only on charted land.
@@ -75,9 +76,15 @@ Language: talk to the user and write the UI in Russian; code, comments and commi
   `borders.ts` draws territories and agreements, `houses.ts` the houses, `roads.ts` trails and roads (part of the cached chunks),
   `places.ts` the names of settlements. Below `AFAR` pixels per tile everything is a sign
   drawn by `afar.ts`: one path per colour, never one call per creature. Whatever is new on the map needs such a sign too.
-  Everything on screen goes through the eyes of `Renderer.viewedTribe`
-- `src/ui`: panels, charts, god mode. `words.ts` puts things, facts and jobs into Russian
-- `src/app`: game loop, input, storage
+  Everything on screen goes through the eyes of `Renderer.viewedTribe`.
+  Colours live in `palette.ts` ("night ink") and in `:root` of `src/ui/style.css`, nowhere else unless a thing has its own.
+  `layers.ts` says what the player wants to see; whatever is new on the map needs a switch there and a line in `layersPanel.ts`,
+  which is the legend of the map too
+- `src/ui`: sections, cards, charts, god mode. `words.ts` puts things, facts and jobs into Russian, `icons.ts` draws the icons,
+  `chronicle.ts` lists entries of the chronicle for the island, a tribe or a settlement
+- `src/app`: game loop, input, storage. The map fills the window and panels float over it: `Game.open` shows one view in the
+  drawer, `Game.close` puts it away with what it was about, `Game.setBare` hides everything. The camera is told how much
+  the drawer covers (`setCovered`), so flights end in what is left free
 - `scripts/headless.ts`: ten-seed acceptance run
 - `tests`: Vitest
 
