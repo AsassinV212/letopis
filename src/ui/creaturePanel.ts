@@ -48,7 +48,7 @@ export class CreaturePanel {
     this.follow = button('Следить', onFollow);
     this.follow.setAttribute('aria-pressed', 'false');
     const list = el('dl', { className: 'facts' });
-    for (const name of ['Возраст', 'Поколение', 'Потомков', 'Убито на охоте']) {
+    for (const name of ['Возраст', 'Поколение', 'Потомков', 'Убито на охоте', 'Убито врагов']) {
       const dd = el('dd');
       this.facts.set(name, dd);
       list.append(el('dt', {}, name), dd);
@@ -76,8 +76,9 @@ export class CreaturePanel {
     if (tribe) {
       setText(this.title, `${personName(c.id, world.seed)}, племя ${tribe.name}`);
       const job = c.mind?.job;
+      const fights = c.action === Action.Hunt && c.targetId > 0 && world.byId.get(c.targetId)?.tribe;
       const busy = job && c.action === (job.food ? Action.Graze : Action.Explore);
-      setText(this.status, `Человек, ${!c.alive ? 'жизнь окончена' : busy ? jobText(job) : DOING[c.action]!}`);
+      setText(this.status, `Человек, ${!c.alive ? 'жизнь окончена' : fights ? 'сражается' : busy ? jobText(job) : DOING[c.action]!}`);
     } else {
       setText(this.title, `${world.species.all.get(c.species)?.name ?? 'Исчезнувший вид'} № ${c.id}`);
       setText(this.status, `${dietWord(c.genome[Trait.Diet]!)}, ${c.alive ? DOING[c.action]! : 'умерло'}`);
@@ -88,6 +89,9 @@ export class CreaturePanel {
     set('Поколение', String(c.generation));
     set('Потомков', String(c.children));
     set('Убито на охоте', String(c.kills));
+    const slain = this.facts.get('Убито врагов')!;
+    slain.hidden = (slain.previousElementSibling as HTMLElement).hidden = !c.mind;
+    set('Убито врагов', String(c.mind?.slain ?? 0));
     this.energy.set(c.alive ? c.energy / maxEnergy(c) : 0);
     this.health.set(c.alive ? c.health : 0);
     for (const g of this.genes) g.view.set(c.genome[g.trait]!);

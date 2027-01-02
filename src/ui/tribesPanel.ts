@@ -2,6 +2,7 @@ import { CONFIG } from '../config.ts';
 import { cloak } from '../render/people.ts';
 import { isStanding } from '../sim/houses.ts';
 import { trialOf } from '../sim/things.ts';
+import type { Entry } from '../sim/mind.ts';
 import type { Tribe } from '../sim/tribes.ts';
 import type { World } from '../sim/world.ts';
 import { ChronicleList, chip } from './chronicle.ts';
@@ -14,6 +15,7 @@ interface Actions {
   look(tribe: number): void;
   goTo(x: number, y: number): void;
   person(id: number): void;
+  event(e: Entry): void;
   /** The settlement whose card is open, 0 for none. */
   place(id: number): void;
 }
@@ -44,7 +46,7 @@ export class TribesPanel {
 
   constructor(actions: Actions) {
     this.actions = actions;
-    this.entries = new ChronicleList(actions.person);
+    this.entries = new ChronicleList(actions);
     this.placeCard = new PlaceCard({
       goTo: actions.goTo, tribe: (id) => this.choose(id), place: (id) => this.choosePlace(id), close: () => this.choose(0),
     });
@@ -72,7 +74,7 @@ export class TribesPanel {
       el('div', { className: 'row' }, this.eyes, this.home),
       facts,
       el('h3', {}, 'Поселения'), this.settlements,
-      el('h3', {}, 'Соседи, уговоры, обмен'), this.neighbours,
+      el('h3', {}, 'Соседи и враги'), this.neighbours,
       el('h3', {}, 'Умеют'), this.known, this.missing,
     );
     this.root = el('section', {}, this.all, this.card, this.placeCard.root, this.entries.root);
@@ -189,7 +191,8 @@ export class TribesPanel {
     }
 
     const met = t.met.map((id) => ({ o: world.tribes.get(id)!, r: world.relations.of(t.id, id) })).filter(({ o, r }) => !o.ended && r);
-    met.sort((a, b) => b.r!.pact - a.r!.pact || b.r!.trust - a.r!.trust);
+    // Enemies first, then the closest friends.
+    met.sort((a, b) => Number(!!b.r!.feud) - Number(!!a.r!.feud) || b.r!.pact - a.r!.pact || b.r!.trust - a.r!.trust);
     const friends = `${t.id}/${met.map(({ o }) => o.id).join()}`;
     if (this.neighbours.dataset.key !== friends) {
       this.neighbours.dataset.key = friends;
@@ -203,6 +206,7 @@ export class TribesPanel {
       const [, trust, deal, goods] = this.neighbours.children[i]!.firstElementChild!.children as unknown as HTMLElement[];
       setText(trust!, `доверие ${String(Math.round(r!.trust)).replace('-', '−')}`);
       setText(deal!, relationText(r!));
+      deal!.classList.toggle('hostile', !!r!.feud);
       setText(goods!, tradeText(r!, t.id));
     });
     const facts = Object.keys(t.lore).map(Number);

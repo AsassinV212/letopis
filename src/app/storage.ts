@@ -65,7 +65,7 @@ export function readLayers(): Layers {
     const kept = JSON.parse(localStorage.getItem(LAYERS) ?? '{}') as Partial<Layers>;
     const layers = { ...USUAL_LAYERS };
     if (['all', 'hunters', 'none'].includes(kept.animals!)) layers.animals = kept.animals!;
-    for (const key of ['borders', 'treaties', 'trails', 'names'] as const) if (typeof kept[key] === 'boolean') layers[key] = kept[key];
+    for (const key of ['borders', 'treaties', 'war', 'trails', 'names', 'marks'] as const) if (typeof kept[key] === 'boolean') layers[key] = kept[key];
     return layers;
   } catch {
     return { ...USUAL_LAYERS };

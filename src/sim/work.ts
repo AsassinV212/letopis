@@ -2,6 +2,7 @@ import { CONFIG } from '../config.ts';
 import { Action, type ActionId } from './brain.ts';
 import { maxEnergy, type Creature } from './creature.ts';
 import { isPlant } from './finds.ts';
+import { musterRaid, plunder, raidOf } from './feud.ts';
 import { Trait } from './genome.ts';
 import { Pact, trespass } from './diplomacy.ts';
 import { build, buildingSite, isStanding, nearestHouse } from './houses.ts';
@@ -46,7 +47,7 @@ function drop(m: Mind, t: number): void {
 }
 
 /** Puts a thing into the bag. Out of a full one falls the oldest of the things that mean least to this person. */
-function keep(world: World, c: Creature, t: number): void {
+export function keep(world: World, c: Creature, t: number): void {
   const m = c.mind!;
   while (m.bag.length >= P.bag) {
     const weapon = bestWeapon(m);
@@ -270,7 +271,7 @@ function stepTowards(world: World, c: Creature, goal: number, depth = 0): Job | 
   }
   // What one cannot come by alone, others may give for something else.
   for (const deal of m.deals) {
-    if (deal.get !== goal || deal.give === goal || squared(deal.x - c.x, deal.y - c.y) > T.reach * T.reach) continue;
+    if (deal.get !== goal || deal.give === goal || world.relations.of(c.tribe, deal.tribe)?.feud || squared(deal.x - c.x, deal.y - c.y) > T.reach * T.reach) continue;
     const step = m.bag.includes(deal.give) ? tripFor(world, c, deal) : stepTowards(world, c, deal.give, depth + 1);
     if (step) return step;
   }
@@ -407,12 +408,21 @@ function tinker(world: World, c: Creature, seen: Map<number, number>): Job | nul
   return takeFrom(world, material, seen.get(material)!, true);
 }
 
+/** The energy, as a share of the most, below which hunger comes before any plan. Raiders eat their fill before they set out. */
+function enduranceOf(c: Creature): number {
+  const { trip } = c.mind?.job ?? {};
+  if (trip?.raid) return trip.raid.start ? CONFIG.feud.fill : CONFIG.feud.endurance;
+  return trip ? T.endurance : P.peckish;
+}
+
 /** Whether nothing presses, so that there is time for the things planned. */
 export function isSpare(c: Creature, action: ActionId): boolean {
   if (action === Action.Herd) return true;
+  // A raid does not fall apart because somebody is in the mood for something else.
+  if (raidOf(c) && (action === Action.Mate || action === Action.Hunt)) return true;
   if (action === Action.Rest) return c.health > P.fitForWork;
   // Travellers do not stop at every bush.
-  return action === Action.Graze && c.energy > maxEnergy(c) * (c.mind?.job?.trip ? T.endurance : P.peckish);
+  return action === Action.Graze && c.energy > maxEnergy(c) * enduranceOf(c);
 }
 
 /** Plans what this person needs or is curious about. False: nothing to do, go and see the island. */
@@ -427,7 +437,7 @@ export function findWork(world: World, c: Creature): boolean {
   if (c.age < c.maturity * 0.5) return false;
   const seen = lookAround(world, c);
   m.job = tendFire(world, c) ?? (weaponOf(c) ? null : betterWeapon(world, c)) ?? buildHouse(world, c) ?? getDigger(world, c) ??
-    betterWeapon(world, c) ?? pave(world, c) ?? (m.rest <= 0 ? tinker(world, c, seen) : null) ?? visit(world, c);
+    musterRaid(world, c) ?? betterWeapon(world, c) ?? pave(world, c) ?? (m.rest <= 0 ? tinker(world, c, seen) : null) ?? visit(world, c);
   return m.job !== null;
 }
 
@@ -436,7 +446,7 @@ export function forage(world: World, c: Creature): boolean {
   const m = c.mind!;
   if (m.job?.food) return true;
   const share = c.energy / maxEnergy(c);
-  if (share > P.peckish) return false;
+  if (share > (raidOf(c) ? enduranceOf(c) : P.peckish)) return false;
   const job = findFood(world, c, share < P.desperate);
   if (!job) return false;
   job.food = true;
@@ -535,6 +545,7 @@ export function doWork(world: World, c: Creature): void {
 /** Among the others: walks up to somebody, to swap as planned or just to talk, and goes home in the end. */
 function arrive(world: World, c: Creature, job: Job, { deal, back }: Trip): void {
   const m = c.mind!;
+  if (raidOf(c)) return plunder(world, c, job);
   if (!back) {
     m.job = null;
     return;

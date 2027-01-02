@@ -1,6 +1,8 @@
 import { CONFIG } from '../config.ts';
 import { Renderer } from '../render/renderer.ts';
 import type { Creature } from '../sim/creature.ts';
+import type { Sign } from '../sim/events.ts';
+import type { Entry } from '../sim/mind.ts';
 import { seedFromText } from '../sim/rng.ts';
 import { loadWorld, saveWorld } from '../sim/serialize.ts';
 import { World } from '../sim/world.ts';
@@ -13,6 +15,7 @@ import { LayersPanel } from '../ui/layersPanel.ts';
 import type { Settlers } from '../sim/tribes.ts';
 import { TribesPanel } from '../ui/tribesPanel.ts';
 import { SavesPanel } from '../ui/savesPanel.ts';
+import { GREAT } from '../ui/words.ts';
 import { WorldPanel } from '../ui/worldPanel.ts';
 import { attachInput } from './input.ts';
 import { getWorld, keepLayers, listWorlds, putWorld, readLayers, removeWorld } from './storage.ts';
@@ -29,6 +32,12 @@ const AUTOSAVE_MS = 60_000;
 
 /** Closer than this, in pixels per tile, an animal by a house can be told from the house. */
 const NEAR = 14;
+
+/**
+ * Events the camera flies to by itself. None for now: the player wants the flights kept for something greater than
+ * what has happened here so far. The first candidate would be 'iron'.
+ */
+const FLIGHTS: ReadonlySet<Sign> = new Set<Sign>();
 
 const SECTIONS = [
   ['tribes', 'Племена'], ['chronicle', 'Летопись'], ['island', 'Остров'], ['layers', 'Слои'], ['god', 'Бог'], ['saves', 'Миры'],
@@ -58,17 +67,20 @@ export class Game {
   private bare = false;
   private following = false;
   private noticeTimer = 0;
+  /** The last line of the chronicle when the camera last looked for something to fly to. */
+  private lastEvent: Entry | null = null;
   private readonly rail = new Map<View, HTMLButtonElement>();
   private readonly hide = railButton('hide', HIDE, () => this.setBare(!this.bare));
   private readonly speedButtons = new Map<number, HTMLButtonElement>();
   private readonly worldPanel = new WorldPanel((id) => this.showOne((c) => c.species === id));
   private readonly creaturePanel = new CreaturePanel((id) => this.select(id, true), () => this.setFollowing(!this.following));
-  private readonly chronicle = new ChroniclePanel((id) => this.select(id, true));
+  private readonly chronicle = new ChroniclePanel({ person: (id) => this.select(id, true), event: (e) => this.choose(e) });
   private readonly layers: LayersPanel;
   private readonly tribes = new TribesPanel({
     look: (id) => this.lookAs(id),
     goTo: (x, y) => this.renderer.camera.flyTo(x, y, Math.max(14, this.renderer.camera.scale)),
     person: (id) => this.select(id, true),
+    event: (e) => this.choose(e),
     place: (id) => (this.renderer.selectedPlace = id),
   });
   private readonly god: GodPanel;
@@ -193,6 +205,26 @@ export class Game {
     if (this.view === 'island') this.worldPanel.update(w);
     if (this.view === 'creature') this.creaturePanel.update(w);
     if (this.view === 'god') this.god.update(w);
+    this.flyToNews();
+  }
+
+  /** Takes the player to something great that has just happened, unless they are busy. */
+  private flyToNews(): void {
+    const { chronicle } = this.world;
+    const from = chronicle.lastIndexOf(this.lastEvent!) + 1;
+    const news = from || !this.lastEvent ? chronicle.slice(from).filter((e) => e.sign && FLIGHTS.has(e.sign) && e.x !== undefined) : [];
+    this.lastEvent = chronicle.at(-1) ?? null;
+    const e = news.at(-1);
+    if (!e || this.following || this.god.tool || this.renderer.viewedTribe) return;
+    this.choose(e);
+    this.renderer.camera.flyTo(e.x!, e.y!, Math.max(NEAR, this.renderer.camera.scale));
+    this.notify(`${GREAT[e.sign!]}!`);
+  }
+
+  /** Points out on the map where something happened. The camera stays where it is. */
+  private choose(e: Entry | null): void {
+    this.renderer.marks.chosen = e;
+    this.chronicle.choose(e);
   }
 
   private get views(): Record<View, HTMLElement> {
@@ -234,6 +266,7 @@ export class Game {
     const { view } = this;
     if ($('drawer').contains(document.activeElement)) this.rail.get(view!)?.focus();
     this.open(null);
+    this.choose(null);
     if (view === 'tribes') this.tribes.choosePlace(0);
     if (view === 'creature' && !this.following) this.select(0, false);
   }
@@ -306,12 +339,20 @@ export class Game {
       this.moveBrush(x, y);
       return;
     }
+    const event = this.renderer.marks.at(x, y);
+    if (event) {
+      this.select(0, false);
+      this.open('chronicle', true);
+      this.chronicle.update(this.world);
+      return this.choose(event);
+    }
     // People first. From afar a tap among houses means the houses, not the specks between them.
     const who = this.renderer.pick(x, y);
     const place = who && (who.tribe || camera.scale >= NEAR) ? 0 : this.renderer.pickPlace(x, y);
     if (who && !place) return this.select(who.id, false, true);
     const wasOpen = this.byTap;
     this.select(0, false);
+    this.choose(null);
     if (place) {
       this.open('tribes', true);
       this.tribes.choosePlace(place);
@@ -331,6 +372,7 @@ export class Game {
       if (this.view === 'creature') this.open(null);
       return;
     }
+    this.choose(null);
     this.open('creature', byTap);
     if (fly) this.renderer.camera.flyTo(c.x, c.y, Math.max(26, this.renderer.camera.scale));
   }
@@ -398,6 +440,7 @@ export class Game {
     this.select(0, false);
     this.tribes.setWorld(this.world);
     this.chronicle.setWorld();
+    this.lastEvent = this.world.chronicle.at(-1) ?? null;
     this.debt = 0;
     this.lastSave = performance.now();
     this.saves.setSeed(this.world.seed);

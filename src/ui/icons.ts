@@ -1,3 +1,5 @@
+import { SIGNS, type Mark } from '../render/signs.ts';
+
 /** Icons of the panel: strokes on a 24 by 24 sheet, drawn with the colour of the text around them. */
 const PATHS = {
   tribes: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20v-1.5A4.5 4.5 0 0 1 7.5 14h3a4.5 4.5 0 0 1 4.5 4.5V20M16 4.3a3.5 3.5 0 0 1 0 6.5M17.5 14.2A4.5 4.5 0 0 1 21 18.5V20',
@@ -17,12 +19,21 @@ export type IconName = keyof typeof PATHS;
 const SVG = 'http://www.w3.org/2000/svg';
 
 export function icon(name: IconName): SVGSVGElement {
+  return drawn(PATHS[name]);
+}
+
+/** The same picture as on the map. */
+export function signIcon(mark: Mark): SVGSVGElement {
+  return drawn(SIGNS[mark]);
+}
+
+function drawn(strokes: string): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('class', 'icon');
   const path = document.createElementNS(SVG, 'path');
-  path.setAttribute('d', PATHS[name]);
+  path.setAttribute('d', strokes);
   svg.append(path);
   return svg;
 }

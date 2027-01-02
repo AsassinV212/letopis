@@ -299,6 +299,56 @@ export const CONFIG = {
     openness: [0.25, 0.35, 0.6, 1, 1],
   },
 
+  /** Enmity between tribes. */
+  feud: {
+    /** Trust at which neighbours without any agreement become enemies. */
+    from: -40,
+    /** Trust lost in a quarter of a year when everybody of a tribe is short of room and all their neighbours are strangers of one other tribe. */
+    crowding: 10,
+    /** Trust lost with every one killed, and the share of it that the friends of the dead one's tribe feel. */
+    blood: 8,
+    sympathy: 0.25,
+    /** Enmity ends when it has worn people down as much as they hate: by the share of a tribe that has been killed, and by every year. */
+    weary: 400,
+    wearyYear: 2,
+    /** Trust after making peace, and how long nobody starts again. */
+    peace: -10,
+    truceYears: 12,
+
+    /** Chance per idle thought to call for a raid, how far around others hear it, in tiles, and the least number that goes. */
+    raidChance: 0.05,
+    call: 18,
+    party: 4,
+    /** How long they wait for each other, in ticks, and how many inhabitants of a place, children included, each of them dares to face. */
+    gatherTicks: 500,
+    dare: 2.2,
+    /** On the way those ahead wait for whoever is so many tiles behind. */
+    straggle: 4,
+    /** Health and energy of those who go, how full they eat before they set out, and the energy until which they put up with hunger on the way. */
+    fit: 0.75,
+    fed: 0.6,
+    fill: 0.9,
+    endurance: 0.3,
+    /** How far a raid goes, in tiles, how many years every leg of it may take, and the least time between two against the same tribe. */
+    reach: 45,
+    raidYears: 2,
+    pauseYears: 2,
+    /** How long raiders stay at most, how far around they look for a house, and how long it takes to bring one down, in ticks. */
+    stayTicks: 300,
+    razeReach: 12,
+    razeTicks: 40,
+
+    /** Distance in tiles at which enemies who are not on a raid are dealt with: on the own land and elsewhere. */
+    watch: 6,
+    brush: 3,
+    /** How much bolder people are on a raid and on their own land; 1 is to fight only when not weaker. */
+    nerve: 1.4,
+    /** Hurt worse than this, people run. */
+    faint: 0.4,
+    /** Pace of those who chase an enemy: slower than somebody running for their life. */
+    pursuit: 1.2,
+  },
+
   /** Houses that stand together. */
   settlements: {
     /** Tiles from one house to the next within a settlement, and the least number of houses that make one. */
@@ -421,5 +471,10 @@ export const CONFIG = {
     maxSamples: 2400,
     /** Lines kept in the chronicle. */
     maxEntries: 600,
+    /** Living members a species must once have had for its end to be written down. */
+    commonSpecies: 30,
+    /** Enmity is a great event between tribes of so many people each, peace after so many deaths. */
+    greatTribe: 25,
+    greatLoss: 10,
   },
 };

@@ -147,6 +147,7 @@ summary { min-height: 28px; cursor: pointer; color: var(--muted); }
 .ties { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .ties button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; width: 100%; text-align: left; }
 .ties button > :nth-child(n + 3) { grid-column: 1 / -1; font-size: 13px; }
+.ties .hostile { color: #e58a76; }
 
 .mind { display: grid; gap: 8px; }
 .mind[hidden] { display: none; }
@@ -161,9 +162,14 @@ summary { min-height: 28px; cursor: pointer; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 14px; }
 .chip { white-space: nowrap; }
 .chip i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border: 1px solid var(--muted); border-radius: 50%; }
-.entries { display: grid; gap: 10px; }
-.entries li { display: grid; gap: 1px; }
-.entries li > span:first-child { font-size: 13px; }
+.entries { display: grid; gap: 8px; }
+.entries li { display: grid; grid-template-columns: 34px 1fr; gap: 1px 10px; padding: 4px; margin: 0 -4px; border-radius: 6px; }
+.entries li > :not(.where, i) { grid-column: 2; }
+.entries li > .muted { font-size: 13px; }
+.entries b { color: var(--text); font-weight: normal; font-size: 15px; }
+.entries .chosen { background: var(--raised); }
+.where { grid-row: 1 / span 3; display: grid; place-items: center; width: 34px; height: 34px; min-height: 0; padding: 0; border-color: var(--line); border-radius: 50%; background: var(--paper); color: var(--deep); }
+.where .icon { width: 20px; height: 20px; }
 .entries .lost > span:last-of-type { color: var(--muted); }
 .link { justify-self: start; min-height: 28px; padding: 0; border: 0; background: none; color: var(--accent); text-align: left; }
 .link:hover { text-decoration: underline; }

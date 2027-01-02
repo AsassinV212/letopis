@@ -42,6 +42,8 @@ interface Report {
   steps: Record<string, number>;
   /** How often tribes discovered, adopted and lost a piece of knowledge, split, united, met and died out. */
   lore: Record<Entry['kind'], number>;
+  /** Great events by their signs. */
+  signs: Record<string, number>;
   /** What the average living person knows. */
   facts: number;
   /** Step of development -> how many of the living know it at the end. */
@@ -56,8 +58,10 @@ interface Report {
   roads: { trails: number; stones: number };
   /** Things swapped in all and between tribes, and the pairs of living tribes that trade. */
   trade: { swaps: number; abroad: number; pairs: number };
-  /** Year of the first settlement and of the first swap between tribes. */
-  firsts: { settled?: number; trade?: number };
+  /** Raids that came to blows, people killed and houses destroyed in them, and enmities that last. */
+  war: { raids: number; killed: number; burnt: number; now: number };
+  /** Year of the first settlement, of the first swap between tribes and of the first enmity. */
+  firsts: { settled?: number; trade?: number; feud?: number };
   seconds: number;
 }
 
@@ -86,17 +90,22 @@ function run(seed: number, years: number): Report {
   const world = new World(seed);
   const end = years * CONFIG.time.ticksPerYear;
   const steps: Record<string, number> = {};
-  const lore = { found: 0, heard: 0, lost: 0, split: 0, joined: 0, met: 0, gone: 0, pact: 0, broken: 0, lapsed: 0, settled: 0, merged: 0, deserted: 0, trade: 0 };
+  const lore = { found: 0, heard: 0, lost: 0, split: 0, joined: 0, met: 0, gone: 0, pact: 0, broken: 0, lapsed: 0, settled: 0, merged: 0, deserted: 0, trade: 0, extinct: 0, feud: 0, raid: 0, peace: 0 };
+  const signs: Record<string, number> = {};
   const firsts: Report['firsts'] = {};
   const firstPacts = [0, 0, 0, 0, 0];
   /** Relations of all tribes that ever traded; those of the dead ones are kept here. */
   const abroad = new Set<Relation>();
+  /** What they cost is added to the entries as it happens. */
+  const raids: Entry[] = [];
   // Counted as they are written down: the chronicle itself is trimmed, and its ticks may be one ahead of a step.
   const note = world.note.bind(world);
   world.note = (e) => {
     note(e);
     lore[e.kind]++;
-    if (e.kind === 'settled' || e.kind === 'trade') firsts[e.kind] ??= Math.floor(world.year);
+    if (e.sign) signs[e.sign] = (signs[e.sign] ?? 0) + 1;
+    if (e.kind === 'raid') raids.push(e);
+    if (e.kind === 'settled' || e.kind === 'trade' || e.kind === 'feud') firsts[e.kind] ??= Math.floor(world.year);
     if (e.kind === 'trade') abroad.add(world.relations.of(e.tribe, e.other!)!);
     if (e.kind === 'pact') firstPacts[e.pact!] ||= Math.floor(world.year);
     if (e.kind !== 'found' && e.kind !== 'heard') return;
@@ -120,7 +129,7 @@ function run(seed: number, years: number): Report {
   return {
     seed, years: world.year, history: world.history, deaths: world.deaths, births: world.births, generation,
     known: world.knowledge.count / world.terrain.size ** 2, cap: world.maxCount, seconds: (performance.now() - started) / 1000,
-    steps, lore, facts: minds.reduce((sum, m) => sum + Object.values(m.lore).filter((v) => v > 0).length, 0) / Math.max(1, minds.length),
+    steps, lore, signs, facts: minds.reduce((sum, m) => sum + Object.values(m.lore).filter((v) => v > 0).length, 0) / Math.max(1, minds.length),
     tribes: [living.length, world.tribes.size],
     society: {
       atHome: people.filter((c) => world.land.ownerAt(c.x, c.y) === c.tribe).length / Math.max(1, people.length),
@@ -134,6 +143,10 @@ function run(seed: number, years: number): Report {
     },
     roads: { trails: tiles.filter((i) => world.paths.isTrail(i)).length, stones: world.paths.stones.reduce((n, s) => n + (s ? 1 : 0), 0) },
     trade: { swaps: world.swaps, abroad: [...abroad].reduce((n, r) => n + r.swaps, 0), pairs: [...world.relations.all.values()].filter((r) => r.swaps).length },
+    war: {
+      raids: raids.length, killed: raids.reduce((n, e) => n + (e.dead ?? 0), 0), burnt: raids.reduce((n, e) => n + (e.burnt ?? 0), 0),
+      now: [...world.relations.all.values()].filter((r) => r.feud).length,
+    },
     firsts,
   };
 }
@@ -204,6 +217,8 @@ if (!isMainThread) {
     console.log(`   at the end: known to ${STEPS.map((k) => `${k} ${r.keepers[k] ?? 0}`).join(', ')} | people with a spear ${spears}, with iron ${iron}, hearths ${hearths}, houses ${houses}`);
     console.log(`   settlements ${r.places.now} of ${r.places.ever}, largest ${r.places.largest} houses, with a trail to another ${r.places.linked}, first in year ${r.firsts.settled ?? '-'}, merged ${r.lore.merged}, deserted ${r.lore.deserted} | tiles with trails ${r.roads.trails}, with stones ${r.roads.stones}`);
     console.log(`   swaps ${r.trade.swaps}, between tribes ${r.trade.abroad}, first in year ${r.firsts.trade ?? '-'}, pairs trading ${r.trade.pairs}`);
+    console.log(`   enmities ${r.lore.feud}, first in year ${r.firsts.feud ?? '-'}, lasting ${r.war.now}, peace made ${r.lore.peace} | killed ${r.deaths.feud}, of them ${r.war.killed} in ${r.war.raids} raids, houses destroyed ${r.war.burnt}`);
+    console.log(`   great events ${Object.values(r.signs).reduce((a, b) => a + b, 0)}: ${Object.entries(r.signs).map(([k, v]) => `${k} ${v}`).join(', ')}`);
     console.log(`   shift in initial sd: ${j.shifts.map((s) => `${s.name} ${s.sd >= 0 ? '+' : ''}${s.sd.toFixed(1)}`).join(', ')}`);
     console.log(`   births ${r.births}, deaths ${Object.entries(r.deaths).map(([k, v]) => `${k} ${v}`).join(', ')}`);
     if (process.argv.includes('--trace')) {
